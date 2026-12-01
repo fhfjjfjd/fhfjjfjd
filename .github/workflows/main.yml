@@ -108,13 +108,16 @@ jobs:
         run: |
           $ts = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
           New-Item $ts -Force -EA SilentlyContinue
+          # GitHub-hosted runners have no hardware H.264 encoder. Forcing AVC444/hardware
+          # encoding makes the CPU software-encode every frame and causes severe input lag.
+          # Keep progressive codec, 1080p@30, one monitor instead.
           @(
-            @("fEnableVirtualizedGraphics",1),@("fEnableRemoteFXAdvancedRemoteApp",1),
-            @("AVC444ModePreferred",1),@("AVCHardwareEncodePreferred",1),
-            @("MaxCompressionLevel",2),@("VisualExperiencePolicy",1),@("GraphicsProfile",2),
-            @("bEnumerateHWBeforeSW",1),@("ImageQuality",3),
-            @("VGOptimization_CaptureFrameRate",60),@("ColorDepth",5),
-            @("MaxMonitors",4),@("MaxXResolution",3840),@("MaxYResolution",2160)
+            @("fEnableVirtualizedGraphics",0),@("fEnableRemoteFXAdvancedRemoteApp",0),
+            @("AVC444ModePreferred",0),@("AVCHardwareEncodePreferred",0),
+            @("bEnumerateHWBeforeSW",0),@("SelectTransport",0),
+            @("MaxCompressionLevel",1),@("ImageQuality",3),
+            @("VGOptimization_CaptureFrameRate",30),
+            @("MaxMonitors",1),@("MaxXResolution",1920),@("MaxYResolution",1080)
           ) | % {
             New-ItemProperty -Path $ts -Name $_[0] -Value $_[1] -PropertyType DWord -Force -EA SilentlyContinue
           }
@@ -155,12 +158,14 @@ jobs:
           }
 
           netsh advfirewall firewall delete rule name="RDP-Tailscale" 2>$null
+          netsh advfirewall firewall delete rule name="RDP-Tailscale-UDP" 2>$null
           netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389
+          netsh advfirewall firewall add rule name="RDP-Tailscale-UDP" dir=in action=allow protocol=UDP localport=3389
           Restart-Service TermService -Force
 
           $real = Get-CimInstance Win32_VideoController | ? { $_.Name -match "NVIDIA|AMD|Radeon|GeForce|RTX|GTX|Intel.*(Arc|Iris|UHD)" }
           if ($real) { Write-Host "GPU     : $($real.Name)" } else { Write-Host "GPU     : virtual / software rendering" }
-          Write-Host "RDP     : 4K@60fps, AVC444, audio, low latency"
+          Write-Host "RDP     : 1920x1080@30fps, progressive codec, TCP+UDP, audio"
 
       - name: Free disk space
         if: ${{ inputs.skip_disk_cleanup != true }}
@@ -329,6 +334,9 @@ jobs:
             throw "RDP port 3389 is not reachable"
           }
           Write-Host "RDP verified: $($env:TAILSCALE_IP):3389"
+          $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          Write-Host "`n--- Tailscale path (want 'direct', not 'relay') ---"
+          & $ts status
 
       - name: Connection Info & Keep Alive
         run: |

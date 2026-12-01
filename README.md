@@ -103,8 +103,9 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 
 ## 🖥️ RDP Display & Latency
 
-- Detects real GPUs (NVIDIA / AMD / Intel Arc-Iris-UHD); a virtual Hyper-V Video adapter is reported as software rendering.
-- RDP: AVC444, 60fps, H.264, DWM enabled, 4K@60fps, up to 4 monitors, 32-bit color.
+- The runner has a virtual display adapter, so RDP **software-encodes** frames on the CPU. The workflow deliberately avoids forcing AVC444 / hardware H.264 encoding — on a GPU-less VM those policies cause severe input lag.
+- Host is capped at **1920x1080@30fps, one monitor**, using the progressive codec. Set the same resolution in your client.
+- Both **TCP and UDP 3389** are allowed; RDP prefers UDP for lower, more consistent latency.
 - Lower latency: `TcpNoDelay`, `TcpAckFrequency`, network throttling disabled, multimedia/TCP priority.
 
 ## 🔐 Security & Session
@@ -121,7 +122,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml               # Full RDP (1 input, 9 steps, 346 lines)
+│       ├── main.yml               # Full RDP (1 input, 9 steps, 354 lines)
 │       └── rdp-lite.yml.disabled  # Minimal RDP — temporarily disabled
 └── README.md
 ```
@@ -146,6 +147,16 @@ The key is exposed only through `env: TS_AUTH_KEY`; it is not written into the `
 | Network | Mellanox ConnectX-4 Lx + Hyper-V adapter | Mellanox ConnectX-4 Lx + Hyper-V adapter |
 
 Job timeout is capped at **360 minutes** on GitHub-hosted runners; the workflow uses `356`.
+
+## 🐢 Troubleshooting slow / laggy RDP
+
+Work through these in order — the first two cause most "click waits a second" cases.
+
+1. **Check the Tailscale path.** On your local device run `tailscale status` (or `tailscale ping <runner-ip>`). You want `direct <ip>:<port>`. If it shows `relay "xxx"`, traffic is going through a DERP server, which adds a lot of latency. Try a phone hotspot, allow outbound UDP, or check for a hard NAT. The workflow also prints `tailscale status` in its **Verify RDP** step.
+2. **Lower the client display settings.** In Windows App / `mstsc`, use **one monitor** at **1920x1080**, disable "Optimal video quality"/animations, and leave connection quality on **Detect automatically** (or LAN). A 4K multi-monitor session forces the CPU encoder to work much harder.
+3. **Measure the network.** From your device run `ping <tailscale-ip>`: under 50 ms feels local, 100–150 ms is noticeable, over 150 ms or jitter will feel laggy no matter what Windows settings you change.
+4. **Watch the session CPU.** Open Task Manager inside the RDP session. If CPU stays near 100%, drop the client resolution further (1280x720). Chrome also renders in software here, so keep tabs light.
+5. **Confirm UDP is used.** TCP+UDP 3389 are enabled on the host. If your network blocks UDP, RDP falls back to TCP, which is less tolerant of packet loss.
 
 ## 💡 Tips
 
