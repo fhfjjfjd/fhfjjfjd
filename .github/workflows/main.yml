@@ -8,11 +8,6 @@ on:
         required: false
         default: false
         type: boolean
-      install_vulkan:
-        description: 'Install Vulkan Runtime + SwiftShader'
-        required: false
-        default: true
-        type: boolean
 
 concurrency:
   group: rdp-session
@@ -163,38 +158,6 @@ jobs:
           $da = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
           Write-Host "`n=== RESULT === Free: ${da} GB"
 
-      - name: Install 7-Zip (required for Mesa3D)
-        run: |
-          if (-not (Get-Command 7z -EA SilentlyContinue)) {
-            Write-Host "Downloading 7-Zip..."
-            $url = "https://github.com/ip7z/7zip/releases/download/26.02/7z2602-x64.exe"
-            $dl = "$env:TEMP\7z-installer.exe"
-            Invoke-WebRequest $url -OutFile $dl -UseBasicParsing
-            Start-Process $dl /S -Wait
-            $p7z = "$env:ProgramFiles\7-Zip"
-            if (Test-Path "$p7z\7z.exe") { Add-Content $env:GITHUB_PATH $p7z }
-            Write-Host "7-Zip installed"
-          } else { Write-Host "7-Zip already installed" }
-
-      - name: Download Mesa3D (per-app ready)
-        run: |
-          $mesaUrl = "https://github.com/pal1000/mesa-dist-win/releases/download/26.0.3/mesa3d-26.0.3-release-msvc.7z"
-          $archive = "$env:TEMP\mesa.7z"
-          Write-Host "Downloading Mesa3D..."
-          Invoke-WebRequest $mesaUrl -OutFile $archive -UseBasicParsing
-          & "C:\Program Files\7-Zip\7z.exe" x $archive -o"C:\Mesa3D" -y | Out-Null
-          Remove-Item $archive -Force -EA SilentlyContinue
-          Write-Host "Mesa3D ready at C:\Mesa3D"
-          Write-Host "To deploy per-app: run C:\Mesa3D\perappdeploy.cmd as admin"
-
-      - name: Install Vulkan Runtime + SwiftShader
-        if: inputs.install_vulkan != false
-        uses: jakoch/install-vulkan-sdk-action@v1
-        with:
-          install_runtime_only: true
-          install_swiftshader: true
-          cache: true
-
       - name: RDP Optimization (BetterRDP)
         run: |
           $ts = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
@@ -336,7 +299,6 @@ jobs:
       - name: Install Software
         run: |
           $apps = @("Git.Git","7zip.7zip","Notepad++.Notepad++","RARLab.WinRAR",
-            "Microsoft.DirectX","Microsoft.VCRedist.2015+.x64",
             "VideoLAN.VLC","TimKosse.FileZilla.Client","WinSCP.WinSCP")
           $apps | % {
             $retry = 0
@@ -349,34 +311,6 @@ jobs:
             }
           }
           Write-Host "Software installed: $($apps.Count) packages"
-
-      - name: Install Microsoft Store
-        continue-on-error: true
-        run: |
-          Write-Host "=== Microsoft Store (winget-bootstrap) ==="
-          Remove-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore" -Name "RemoveWindowsStore" -EA SilentlyContinue
-          Remove-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore" -Name "DisableStoreApps" -EA SilentlyContinue
-
-          $d = "$env:TEMP\wb"; New-Item $d -ItemType Directory -Force | Out-Null
-          try {
-            $r = Invoke-RestMethod 'https://api.github.com/repos/microsoft/winget-cli/releases/latest'
-            $b = "https://github.com/microsoft/winget-cli/releases/download/$($r.tag_name)"
-            Invoke-WebRequest "$b/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -OutFile "$d\bundle.msixbundle" -UseBasicParsing
-            $lic = $r.assets | ? { $_.name -like '*License*.xml' } | select -First 1
-            if ($lic) { Invoke-WebRequest $lic.browser_download_url -OutFile "$d\License.xml" -UseBasicParsing }
-            Invoke-WebRequest "$b/DesktopAppInstaller_Dependencies.zip" -OutFile "$d\deps.zip" -UseBasicParsing
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            [IO.Compression.ZipFile]::ExtractToDirectory("$d\deps.zip","$d\deps")
-            $deps = Get-ChildItem "$d\deps\x64" -Filter *.appx | % { $_.FullName }
-            $deps | % { Add-AppxPackage $_ -ForceApplicationShutdown -EA SilentlyContinue }
-            Add-AppxProvisionedPackage -Online -PackagePath "$d\bundle.msixbundle" -LicensePath "$d\License.xml" -DependencyPackagePath $deps -EA SilentlyContinue
-            Add-AppxPackage "$d\bundle.msixbundle" -ForceApplicationShutdown -EA SilentlyContinue
-          } catch { Write-Host "Failed: $($_.Exception.Message)" }
-          Remove-Item $d -Recurse -Force -EA SilentlyContinue
-
-          @("InstallService","ClipSVC","LicenseManager") | % { Set-Service $_ -StartupType Automatic -EA SilentlyContinue; Start-Service $_ -EA SilentlyContinue }
-          $sc = Get-AppxPackage -AllUsers Microsoft.WindowsStore -EA SilentlyContinue
-          if ($sc) { Write-Host "Store ready: v$($sc.Version)" } else { Write-Host "Store may need restart" }
 
       - name: Create RDP User
         run: |

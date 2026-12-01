@@ -23,7 +23,6 @@ This repository currently has two active workflows: `RDP` (full) and `RDP Lite` 
 | Workflow | File | Runner | Input | Default |
 |---|---|---|---|---|
 | **RDP** | `.github/workflows/main.yml` | `windows-latest` | `skip_disk_cleanup` | `false` |
-| **RDP** | `.github/workflows/main.yml` | `windows-latest` | `install_vulkan` | `true` |
 | **RDP Lite** | `.github/workflows/rdp-lite.yml` | `windows-latest` | `username` | `RDP` |
 
 ### Timeout
@@ -40,7 +39,6 @@ The keep-alive timer printed in the Actions log is informational only. The actua
 | Input | Type | Description |
 |---|---|---|
 | `skip_disk_cleanup` | boolean | Check this to **skip** the aggressive disk cleanup step. |
-| `install_vulkan` | boolean | Install Vulkan Runtime + SwiftShader. Default is `true`. |
 
 ### Inputs for `RDP Lite`
 
@@ -48,18 +46,16 @@ The keep-alive timer printed in the Actions log is informational only. The actua
 |---|---|---|
 | `username` | string | RDP username to create. Default is `RDP`. The password is still randomly generated (13 characters). |
 
-> The old toggles — `install_vscode`, `install_git`, `install_chrome`, `install_languages`, `install_store`, etc. — are gone. The packages listed below are installed unconditionally by the workflow.
+> The old toggles — `install_vscode`, `install_git`, `install_chrome`, `install_languages`, `install_store`, `install_vulkan`, etc. — are gone. The packages listed below are installed unconditionally by the workflow.
 
 ## 📦 Preinstalled (no toggles)
 
 | Group | Contents |
 |---|---|
 | **Required** | Tailscale VPN, Google Chrome, Microsoft Edge removed |
-| **System** | WSL2 + Ubuntu, 7-Zip, Git, Notepad++, WinRAR, DirectX, VC++ Redistributable 2015+ |
+| **System** | WSL2 + Ubuntu, 7-Zip, Git, Notepad++, WinRAR |
 | **Languages** | Node.js LTS, Python 3.13, Java JDK 21, .NET 8 Runtime + Desktop Runtime |
 | **RDP utilities** | FileZilla, WinSCP, VLC |
-| **Store** | Microsoft Store via winget-bootstrap (downloads the latest winget-cli release from GitHub) |
-| **Graphics** | Mesa3D at `C:\Mesa3D` (per-app deploy via `perappdeploy.cmd`), Vulkan Runtime + SwiftShader when enabled |
 
 `RDP Lite` does **not** install the list above — it only applies quick optimizations, configures RDP, creates a user, connects Tailscale, and keeps the session alive.
 
@@ -84,11 +80,9 @@ The keep-alive timer printed in the Actions log is informational only. The actua
 
 The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB is free, depending on the moment.
 
-## 🎮 Graphics & RDP
+## 🖥️ RDP Display & Latency
 
-- **Mesa3D** is fetched from the latest release and extracted to `C:\Mesa3D`; run `perappdeploy.cmd` to apply it per app.
-- **Vulkan Runtime + SwiftShader** via `jakoch/install-vulkan-sdk-action@v1` (cached).
-- Detects real GPUs (NVIDIA / AMD / Intel Arc-Iris-UHD). If only Hyper-V Video is present, software rendering is used.
+- Detects real GPUs (NVIDIA / AMD / Intel Arc-Iris-UHD); a virtual Hyper-V Video adapter is reported as software rendering.
 - RDP: AVC444, 60fps, H.264, DWM enabled, 4K@60fps, up to 4 monitors, 32-bit color.
 - Lower latency: `TcpNoDelay`, `TcpAckFrequency`, network throttling disabled, multimedia/TCP priority.
 
@@ -106,7 +100,7 @@ The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB i
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml       # Full RDP (2 inputs, 468 lines)
+│       ├── main.yml       # Full RDP (1 input, 402 lines)
 │       └── rdp-lite.yml   # Minimal RDP (1 input, 114 lines)
 └── README.md
 ```
