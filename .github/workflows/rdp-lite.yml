@@ -15,7 +15,7 @@ concurrency:
 jobs:
   rdp-lite:
     runs-on: windows-latest
-    timeout-minutes: 3600
+    timeout-minutes: 356
 
     steps:
       - name: System Info
@@ -109,6 +109,6 @@ jobs:
           $start = Get-Date
           while ($true) {
               $m = [math]::Round(((Get-Date) - $start).TotalMinutes, 0)
-              Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Up: $([math]::Floor($m/60))h$($m%60)m | Left: ~$(3600-$m)m"
+              Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Up: $([math]::Floor($m/60))h$($m%60)m | Left: ~$(356-$m)m"
               Start-Sleep -Seconds 300
           }

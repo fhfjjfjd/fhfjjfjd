@@ -32,9 +32,9 @@ The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, 
 | Workflow | `timeout-minutes` | Approx. |
 |---|---|---|
 | **RDP** (`main.yml`) | `356` | ~5h56m |
-| **RDP Lite** (`rdp-lite.yml`) | `3600` | ~60h (subject to GitHub runner limits) |
+| **RDP Lite** (`rdp-lite.yml`) | `356` | ~5h56m |
 
-The keep-alive timer printed in the Actions log is informational only. The actual session limit is the `timeout-minutes` value configured in each workflow.
+GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so both workflows use `356` to stay under the limit. The keep-alive logs count down from the same value.
 
 ### Inputs for `RDP`
 

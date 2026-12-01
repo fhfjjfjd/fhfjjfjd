@@ -343,10 +343,10 @@ jobs:
           Write-Host "  Address  : $env:TAILSCALE_IP"
           Write-Host "  Username : $env:RDP_USER"
           Write-Host "  Password : $env:RDP_PASS`n$b"
-          Write-Host "  Timeout  : ~60 hours`n$b`n"
+          Write-Host "  Timeout  : ~5h56m`n$b`n"
           $start = Get-Date
           while ($true) {
             $e = [math]::Round(((Get-Date)-$start).TotalMinutes,0)
-            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Uptime: $([math]::Floor($e/60))h$($e%60)m | Remaining: ~$(3600-$e)m"
+            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Uptime: $([math]::Floor($e/60))h$($e%60)m | Remaining: ~$(356-$e)m"
             Start-Sleep 300
           }
