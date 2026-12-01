@@ -150,13 +150,14 @@ Job timeout is capped at **360 minutes** on GitHub-hosted runners; the workflow 
 
 ## 🐢 Troubleshooting slow / laggy RDP
 
-Work through these in order — the first two cause most "click waits a second" cases.
+If Task Manager **inside the session shows low CPU and RAM**, the host is not the bottleneck. Look at the network path and the client instead, in this order:
 
-1. **Check the Tailscale path.** On your local device run `tailscale status` (or `tailscale ping <runner-ip>`). You want `direct <ip>:<port>`. If it shows `relay "xxx"`, traffic is going through a DERP server, which adds a lot of latency. Try a phone hotspot, allow outbound UDP, or check for a hard NAT. The workflow also prints `tailscale status` in its **Verify RDP** step.
-2. **Lower the client display settings.** In Windows App / `mstsc`, use **one monitor** at **1920x1080**, disable "Optimal video quality"/animations, and leave connection quality on **Detect automatically** (or LAN). A 4K multi-monitor session forces the CPU encoder to work much harder.
-3. **Measure the network.** From your device run `ping <tailscale-ip>`: under 50 ms feels local, 100–150 ms is noticeable, over 150 ms or jitter will feel laggy no matter what Windows settings you change.
-4. **Watch the session CPU.** Open Task Manager inside the RDP session. If CPU stays near 100%, drop the client resolution further (1280x720). Chrome also renders in software here, so keep tabs light.
-5. **Confirm UDP is used.** TCP+UDP 3389 are enabled on the host. If your network blocks UDP, RDP falls back to TCP, which is less tolerant of packet loss.
+1. **Make sure you ran the updated workflow.** The Actions tab defaults to `main`, which still has the old workflow. Select `feature/new-change` in the branch dropdown, or run `gh workflow run main.yml --ref feature/new-change`.
+2. **Check the Tailscale path.** On your local device run `tailscale status` (or `tailscale ping <runner-ip>`). You want `direct <ip>:<port>`. If it shows `relay "xxx"`, traffic is going through a DERP server, which adds a lot of latency even when the host is idle. Try a phone hotspot, allow outbound UDP, or check for a hard NAT. The workflow also prints `tailscale status` in its **Verify RDP** step.
+3. **Measure latency, not bandwidth.** From your device run `ping <tailscale-ip>`: under 50 ms feels local, 100–150 ms is noticeable, over 150 ms or jitter will feel laggy no matter what Windows settings you change. RDP is sensitive to round-trip time, not just Mbps.
+4. **Avoid the 56 Kbps trap.** If the client thinks it is on a dial-up link, the host throttles itself while staying idle. In Windows App / `mstsc`, set connection quality to **LAN (10 Mbps or higher)** or leave it on **Detect automatically**. In a saved `.rdp` file check for `connection type:i:6` and `networkautodetect:i:0`.
+5. **Check the client, not just the host.** Open Task Manager on your **local** machine during the lag. High local CPU/GPU means client-side decoding is the limit. Test once with classic `mstsc` instead of Windows App to isolate the client. Use one monitor at 1920x1080 and disable "Optimal video quality"/animations.
+6. **Confirm UDP is used.** TCP+UDP 3389 are enabled on the host. If your network blocks UDP, RDP falls back to TCP, which is less tolerant of packet loss. If host CPU ever climbs near 100%, drop the client resolution to 1280x720.
 
 ## 💡 Tips
 
