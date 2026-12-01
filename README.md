@@ -34,7 +34,7 @@ The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, 
    - `session_minutes` (`60` / `120` / `240` / `356`, default `356`) — job length; hard cap is 360.
    - `resolution` (`1280x720` or `1920x1080`, default `1920x1080`) — host display cap; match this in your client.
    - `install_chrome` (boolean, default `true`) — disable to skip Chrome install and Edge removal.
-3. Open the run's **Summary** tab. The **RDP session** card shows the Tailscale address, username, generated password, resolution, session length, and whether the path is `DIRECT` or `RELAY`.
+3. The run title shows `RDP <session>m / <resolution>` so configurations are easy to tell apart. Open the run's **Summary** tab: the **RDP session** card shows the Tailscale address, username, generated password, resolution, session length, audio service status, and whether the path is `DIRECT` or `RELAY`.
 4. A warning annotation is added automatically when Tailscale is relayed via DERP. The same details are still printed in **Connection Info & Keep Alive**.
 
 ### 4. Connect
@@ -129,7 +129,7 @@ This removes the ~45-folder recursive delete and the DISM component-store rebuil
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml               # Full RDP (4 inputs, 9 steps, 397 lines)
+│       ├── main.yml               # Full RDP (4 inputs, 9 steps, 407 lines)
 │       └── rdp-lite.yml.disabled  # Minimal RDP — temporarily disabled
 └── README.md
 ```
@@ -173,6 +173,7 @@ If Task Manager **inside the session shows low CPU and RAM**, the host is not th
 - Install Tailscale on your phone/PC to reach the runner IP.
 - Enable drive redirection in your RDP client to copy files back and forth.
 - Audio and clipboard redirection are enabled on the host; enable audio playback in your own RDP client and reconnect if you hear nothing.
+- Noisy host diagnostics are collapsed in a **Diagnostics** log group; a notice marks the session as ready.
 - Stop the session by clicking **Cancel workflow** in the Actions tab.
 
 ## ⚠️ Disclaimer

@@ -1,4 +1,5 @@
 name: RDP
+run-name: "RDP ${{ inputs.session_minutes }}m / ${{ inputs.resolution }}"
 
 on:
   workflow_dispatch:
@@ -355,10 +356,18 @@ jobs:
             throw "RDP port 3389 is not reachable"
           }
           Write-Host "RDP verified: $($env:TAILSCALE_IP):3389"
+
+          $badAudio = ((Get-Service Audiosrv,AudioEndpointBuilder,UMRDPService -EA SilentlyContinue | ? { $_.Status -ne 'Running' } | % { $_.Name }) -join ', ')
+          $audioState = if ($badAudio) { "not running: $badAudio" } else { 'services running' }
+          Write-Output "::group::Diagnostics"
+          Write-Host "`n--- Audio services ---"
+          Get-Service Audiosrv,AudioEndpointBuilder,UMRDPService -EA SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String | Write-Host
+
           $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
           $status = (& $ts status 2>&1) | Out-String
           Write-Host "`n--- Tailscale path (want 'direct', not 'relay') ---"
           Write-Host $status
+          Write-Output "::endgroup::"
           $relayed = $status -match 'relay\s+"'
           if ($relayed) {
             Write-Output "::warning::Tailscale is relayed via DERP - expect input lag"
@@ -378,6 +387,7 @@ jobs:
 
           > Password is generated per run and is visible to repository collaborators, just like the logs.
           "@ >> $env:GITHUB_STEP_SUMMARY
+          Write-Output "::notice::RDP session ready at $env:TAILSCALE_IP"
 
       - name: Connection Info & Keep Alive
         run: |
