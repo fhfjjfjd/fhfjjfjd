@@ -330,7 +330,7 @@ jobs:
           }
           Write-Host "RDP verified: $($env:TAILSCALE_IP):3389"
 
-      - name: Connection info and keep alive
+      - name: Connection Info & Keep Alive
         run: |
           $b = "=" * 55
           Write-Host "`n$b`n  RDP CONNECTION DETAILS`n$b"

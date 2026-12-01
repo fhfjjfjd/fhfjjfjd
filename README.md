@@ -6,7 +6,7 @@ This repository currently has two active workflows: `RDP` (full) and `RDP Lite` 
 
 The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, Chrome, RAM/disk optimization, and display tweaks.
 
-`main.yml` was rebuilt into 9 focused steps. The unsupported `parallel:` block was removed, `winget` is no longer used on the normal path, Chrome is installed from stable Google MSI URLs (with `winget` only as a last-resort fallback), and the Tailscale auth key is passed through an environment variable instead of being interpolated into the command line.
+`main.yml` was rebuilt into 9 focused steps. The unsupported `parallel:` block was removed, `winget` is no longer used on the normal path, Chrome is installed from stable Google MSI URLs (with `winget` only as a last-resort fallback), Tailscale uses its official MSI in both workflows, and the Tailscale auth key is passed through an environment variable instead of being interpolated into the command line.
 
 ## 🚀 Quick Start
 
@@ -50,16 +50,16 @@ GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so both workflows 
 |---|---|---|
 | `username` | string | RDP username to create. Default is `RDP`. The password is still randomly generated (13 characters). |
 
-> Minimal by design: only Tailscale and Google Chrome are installed. Chrome uses two Google-maintained "vanity" URLs that always serve the latest stable MSI; if both fail, `winget` is tried once and a failed Chrome install never breaks the RDP session. WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
+> Minimal by design: only Tailscale and Google Chrome are installed. Tailscale uses its official MSI in both workflows; Chrome uses two Google-maintained "vanity" URLs that always serve the latest stable MSI. If both Chrome URLs fail, `winget` is tried once, and a failed Chrome install never breaks the RDP session. WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
 
 ## 📦 Preinstalled (no toggles)
 
 | Group | Contents |
 |---|---|
-| **Required** | Tailscale VPN, Google Chrome (stable MSI URLs, winget fallback), Microsoft Edge removed |
+| **Required** | Tailscale VPN (official MSI), Google Chrome (stable MSI URLs, winget fallback), Microsoft Edge removed |
 | **Nothing else** | No WSL2, no Store, no graphics runtimes, no language runtimes, no extra apps |
 
-`RDP Lite` does **not** install Chrome either — it only applies quick optimizations, configures RDP, creates a user, connects Tailscale, and keeps the session alive.
+`RDP Lite` does **not** install Chrome either — it only applies quick optimizations, configures RDP (audio and clipboard redirection included), creates a user, connects Tailscale via its official MSI, and keeps the session alive.
 
 ## 🧠 RAM & CPU Optimization (`RDP`)
 
@@ -103,7 +103,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 ├── .github/
 │   └── workflows/
 │       ├── main.yml       # Full RDP (1 input, 9 steps, 346 lines)
-│       └── rdp-lite.yml   # Minimal RDP (1 input, 114 lines)
+│       └── rdp-lite.yml   # Minimal RDP (1 input, 125 lines)
 └── README.md
 ```
 
@@ -113,7 +113,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 |---|---|
 | `TAILSCALE_AUTH_KEY` | [Tailscale Admin](https://login.tailscale.com/admin/settings/keys) → Generate auth key. Prefer **ephemeral**, **reusable**, **tagged**, and pre-approved for short-lived runners. |
 
-The key is exposed to the workflow only through `env: TS_AUTH_KEY`; it is not written into the `tailscale up` command line.
+In both workflows, the key is exposed only through `env: TS_AUTH_KEY`; it is not written into the `tailscale up` command line.
 
 ## 🖥️ Runner Specs (`windows-latest`, per GitHub docs 2026)
 
