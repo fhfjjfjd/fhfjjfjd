@@ -221,9 +221,29 @@ jobs:
         continue-on-error: true
         run: |
           $msi = "$env:TEMP\chrome.msi"
-          Invoke-WebRequest 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' -OutFile $msi -UseBasicParsing
-          Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait
+          # Both are Google-maintained "vanity" URLs that always serve the latest stable MSI.
+          $urls = @(
+            'https://dl.google.com/tag/s/dl/chrome/install/googlechromestandaloneenterprise64.msi',
+            'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'
+          )
+          $installed = $false
+          foreach ($u in $urls) {
+            try {
+              Remove-Item $msi -Force -EA SilentlyContinue
+              Invoke-WebRequest $u -OutFile $msi -UseBasicParsing -TimeoutSec 120
+              if ((Get-Item $msi).Length -lt 10MB) { throw "Download too small" }
+              $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait -PassThru
+              if ($p.ExitCode -in @(0,3010)) { $installed = $true; break }
+              Write-Host "Chrome MSI exit $($p.ExitCode); trying next source"
+            } catch {
+              Write-Host "Chrome install from $u failed: $($_.Exception.Message)"
+            }
+          }
           Remove-Item $msi -Force -EA SilentlyContinue
+          if (-not $installed -and (Get-Command winget -EA SilentlyContinue)) {
+            try { winget install --id Google.Chrome --silent --accept-source-agreements --accept-package-agreements; $installed = $true } catch {}
+          }
+          if (-not $installed) { Write-Host "WARNING: Chrome unavailable; RDP and Tailscale are unaffected" }
 
           Get-Process "msedge*","MicrosoftEdge*" -EA SilentlyContinue | Stop-Process -Force
           @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application","$env:ProgramFiles\Microsoft\Edge\Application") | % {
@@ -237,7 +257,7 @@ jobs:
           }
           New-Item "HKLM:\SOFTWARE\Microsoft\EdgeUpdate" -Force | Out-Null
           Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\EdgeUpdate" -Name "DoNotUpdateToEdgeWithChromium" -Value 1 -Type DWord -Force
-          Write-Host "Chrome installed, Edge removed"
+          Write-Host "Chrome installed: $installed | Edge removed"
           exit 0
 
       - name: Create RDP user
