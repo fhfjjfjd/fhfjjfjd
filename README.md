@@ -108,7 +108,6 @@ The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB i
 │   └── workflows/
 │       ├── main.yml       # Full RDP (2 inputs, 468 lines)
 │       └── rdp-lite.yml   # Minimal RDP (1 input, 114 lines)
-├── AGENTS.md              # Agent/contributor rules
 └── README.md
 ```
 
