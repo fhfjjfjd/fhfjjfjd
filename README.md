@@ -26,6 +26,15 @@ This repository currently has two active workflows: `RDP` (full) and `RDP Lite` 
 | **RDP** | `.github/workflows/main.yml` | `windows-latest` | `install_vulkan` | `true` |
 | **RDP Lite** | `.github/workflows/rdp-lite.yml` | `windows-latest` | `username` | `RDP` |
 
+### Timeout
+
+| Workflow | `timeout-minutes` | Approx. |
+|---|---|---|
+| **RDP** (`main.yml`) | `356` | ~5h56m |
+| **RDP Lite** (`rdp-lite.yml`) | `3600` | ~60h (subject to GitHub runner limits) |
+
+The keep-alive timer printed in the Actions log is informational only. The actual session limit is the `timeout-minutes` value configured in each workflow.
+
 ### Inputs for `RDP`
 
 | Input | Type | Description |
@@ -91,8 +100,6 @@ The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB i
 - Firewall opens port 3389; access is via the Tailscale hostname `gh-rdp-<run_id>` or `gh-lite-<run_id>`.
 - Credentials are printed only in the Actions log (visible only to people with repository access).
 - `concurrency` keeps one session per workflow (`rdp-session`, `rdp-lite`).
-
-> 📝 `main.yml` sets `timeout-minutes: 356` (~5h56m), but the keep-alive log still counts against 3600 minutes. Treat the log counter as informational; the actual end time is determined by the job/GitHub configuration.
 
 ## 📁 Repository Structure
 
