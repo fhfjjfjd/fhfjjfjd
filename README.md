@@ -6,7 +6,7 @@ This repository currently has one active workflow: `RDP` (full). `RDP Lite` is t
 
 The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, Chrome, RAM/disk optimization, and display tweaks.
 
-`main.yml` was rebuilt into 9 focused steps. The unsupported `parallel:` block was removed, `winget` is no longer used on the normal path, Chrome is installed from stable Google MSI URLs (with `winget` only as a last-resort fallback), Tailscale uses its official MSI, and the Tailscale auth key is passed through an environment variable instead of being interpolated into the command line.
+`main.yml` was rebuilt into 9 focused steps with four dispatch inputs and a job summary card. The unsupported `parallel:` block was removed, `winget` is no longer used on the normal path, Chrome is installed from stable Google MSI URLs (with `winget` only as a last-resort fallback), Tailscale uses its official MSI, and the Tailscale auth key is passed through an environment variable instead of being interpolated into the command line.
 
 ## 🚀 Quick Start
 
@@ -29,18 +29,19 @@ The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, 
 ### 3. Run the workflow
 
 1. Open the **Actions** tab and select **RDP** (`main.yml`).
-2. Click **Run workflow**.
-3. Leave `skip_disk_cleanup` unchecked for a clean runner, or check it to start faster with less free space.
-4. Wait for the **Connection Info & Keep Alive** step. Its log shows:
-   - `Address` — the runner's Tailscale IP
-   - `Username` — `RDP`
-   - `Password` — the generated password
+2. Click **Run workflow**. Inputs:
+   - `skip_disk_cleanup` (boolean, default `false`) — skip aggressive disk cleanup to start faster.
+   - `session_minutes` (`60` / `120` / `240` / `356`, default `356`) — job length; hard cap is 360.
+   - `resolution` (`1280x720` or `1920x1080`, default `1920x1080`) — host display cap; match this in your client.
+   - `install_chrome` (boolean, default `true`) — disable to skip Chrome install and Edge removal.
+3. Open the run's **Summary** tab. The **RDP session** card shows the Tailscale address, username, generated password, resolution, session length, and whether the path is `DIRECT` or `RELAY`.
+4. A warning annotation is added automatically when Tailscale is relayed via DERP. The same details are still printed in **Connection Info & Keep Alive**.
 
 ### 4. Connect
 
 1. Make sure your local device is connected to Tailscale.
-2. Open your RDP client and enter the `Address` from the log.
-3. Sign in with `Username` and `Password`; accept the certificate prompt on first connection.
+2. Open your RDP client and enter the address from the summary or log.
+3. Sign in with username `RDP` and the generated password; accept the certificate prompt on first connection.
 4. The runner appears on your tailnet as `gh-rdp-<run_id>`.
 
 > ⚠️ Do not use a public IP — the machine is only reachable over **Tailscale VPN**.
@@ -49,9 +50,9 @@ The session lasts up to **~5h56m** (GitHub-hosted runner limit). To end it early
 
 ## ⚙️ Workflows & Inputs
 
-| Workflow | File | Runner | Input | Default |
+| Workflow | File | Runner | Inputs | Default |
 |---|---|---|---|---|
-| **RDP** | `.github/workflows/main.yml` | `windows-latest` | `skip_disk_cleanup` | `false` |
+| **RDP** | `.github/workflows/main.yml` | `windows-latest` | `skip_disk_cleanup`, `session_minutes`, `resolution`, `install_chrome` | see below |
 
 `RDP Lite` is not listed in Actions because its file extension was changed to `.disabled`; rename it back to `.yml` to re-enable it.
 
@@ -59,15 +60,18 @@ The session lasts up to **~5h56m** (GitHub-hosted runner limit). To end it early
 
 | Workflow | `timeout-minutes` | Approx. |
 |---|---|---|
-| **RDP** (`main.yml`) | `356` | ~5h56m |
+| **RDP** (`main.yml`) | `${{ inputs.session_minutes }}` (`356` by default) | `356` ≈ 5h56m |
 
-GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so the workflow uses `356` to stay under the limit. The keep-alive log counts down from the same value.
+GitHub-hosted runners cap a job at **360 minutes (6 hours)**. The default `session_minutes` is `356`; the keep-alive log counts down from the selected value.
 
 ### Inputs for `RDP`
 
-| Input | Type | Description |
-|---|---|---|
-| `skip_disk_cleanup` | boolean | Check this to **skip** the aggressive disk cleanup step. |
+| Input | Type | Default | Description |
+|---|---|---|---|
+| `skip_disk_cleanup` | boolean | `false` | Check this to **skip** the aggressive disk cleanup step. |
+| `session_minutes` | choice | `356` | `60`, `120`, `240`, or `356`; keep under the 360-minute cap. |
+| `resolution` | choice | `1920x1080` | `1280x720` or `1920x1080`; host cap, one monitor at 30fps. |
+| `install_chrome` | boolean | `true` | Install Chrome and remove Edge; disable to skip both. |
 
 > Minimal by design: only Tailscale and Google Chrome are installed. Tailscale uses its official MSI; Chrome uses two Google-maintained "vanity" URLs that always serve the latest stable MSI. If both Chrome URLs fail, `winget` is tried once, and a failed Chrome install never breaks the RDP session. WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
 
@@ -104,7 +108,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 ## 🖥️ RDP Display & Latency
 
 - The runner has a virtual display adapter, so RDP **software-encodes** frames on the CPU. The workflow deliberately avoids forcing AVC444 / hardware H.264 encoding — on a GPU-less VM those policies cause severe input lag.
-- Host is capped at **1920x1080@30fps, one monitor**, using the progressive codec. Set the same resolution in your client.
+- By default the host is capped at **1920x1080@30fps, one monitor**, using the progressive codec. Choose `1280x720` via the `resolution` input if input still feels laggy; set the same resolution in your client.
 - Both **TCP and UDP 3389** are allowed; RDP prefers UDP for lower, more consistent latency.
 - Lower latency: `TcpNoDelay`, `TcpAckFrequency`, network throttling disabled, multimedia/TCP priority.
 
@@ -114,7 +118,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 - Random password: 16 characters (uppercase, lowercase, digits, special characters).
 - User added to `Administrators` + `Remote Desktop Users`.
 - Firewall opens port 3389; access is via the Tailscale hostname `gh-rdp-<run_id>`.
-- Credentials are printed only in the Actions log (visible only to people with repository access).
+- Credentials are printed in the Actions log and in the job summary (both visible only to people with repository access).
 - `concurrency` keeps one session (`rdp-session`).
 
 ## 📁 Repository Structure
@@ -122,7 +126,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml               # Full RDP (1 input, 9 steps, 354 lines)
+│       ├── main.yml               # Full RDP (4 inputs, 9 steps, 405 lines)
 │       └── rdp-lite.yml.disabled  # Minimal RDP — temporarily disabled
 └── README.md
 ```
@@ -146,7 +150,7 @@ The key is exposed only through `env: TS_AUTH_KEY`; it is not written into the `
 | GPU | Hyper-V Video (virtual) | Hyper-V Video (virtual) |
 | Network | Mellanox ConnectX-4 Lx + Hyper-V adapter | Mellanox ConnectX-4 Lx + Hyper-V adapter |
 
-Job timeout is capped at **360 minutes** on GitHub-hosted runners; the workflow uses `356`.
+Job timeout is capped at **360 minutes** on GitHub-hosted runners; the workflow selects `356` by default via `session_minutes`.
 
 ## 🐢 Troubleshooting slow / laggy RDP
 
@@ -158,6 +162,7 @@ If Task Manager **inside the session shows low CPU and RAM**, the host is not th
 4. **Avoid the 56 Kbps trap.** If the client thinks it is on a dial-up link, the host throttles itself while staying idle. In Windows App / `mstsc`, set connection quality to **LAN (10 Mbps or higher)** or leave it on **Detect automatically**. In a saved `.rdp` file check for `connection type:i:6` and `networkautodetect:i:0`.
 5. **Check the client, not just the host.** Open Task Manager on your **local** machine during the lag. High local CPU/GPU means client-side decoding is the limit. Test once with classic `mstsc` instead of Windows App to isolate the client. Use one monitor at 1920x1080 and disable "Optimal video quality"/animations.
 6. **Confirm UDP is used.** TCP+UDP 3389 are enabled on the host. If your network blocks UDP, RDP falls back to TCP, which is less tolerant of packet loss. If host CPU ever climbs near 100%, drop the client resolution to 1280x720.
+7. **Enable free debug logging if needed.** Temporarily set repository variable `ACTIONS_STEP_DEBUG=true` (or `ACTIONS_RUNNER_DEBUG=true` for runner logs), or use **Re-run with debug logging** on an existing run. No secret or paid plan is required; remove the variable afterwards.
 
 ## 💡 Tips
 

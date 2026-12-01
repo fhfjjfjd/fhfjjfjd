@@ -8,6 +8,29 @@ on:
         required: false
         default: false
         type: boolean
+      session_minutes:
+        description: 'Session length (GitHub-hosted cap: 360)'
+        required: false
+        default: '356'
+        type: choice
+        options:
+          - '60'
+          - '120'
+          - '240'
+          - '356'
+      resolution:
+        description: 'RDP host resolution'
+        required: false
+        default: '1920x1080'
+        type: choice
+        options:
+          - '1280x720'
+          - '1920x1080'
+      install_chrome:
+        description: 'Install Chrome and remove Edge'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -23,7 +46,10 @@ defaults:
 jobs:
   secure-rdp:
     runs-on: windows-latest
-    timeout-minutes: 356
+    env:
+      RDP_RESOLUTION: ${{ inputs.resolution }}
+      SESSION_MINUTES: ${{ inputs.session_minutes }}
+    timeout-minutes: ${{ fromJSON(inputs.session_minutes) }}
     steps:
       - name: Runner info
         run: |
@@ -110,14 +136,17 @@ jobs:
           New-Item $ts -Force -EA SilentlyContinue
           # GitHub-hosted runners have no hardware H.264 encoder. Forcing AVC444/hardware
           # encoding makes the CPU software-encode every frame and causes severe input lag.
-          # Keep progressive codec, 1080p@30, one monitor instead.
+          # Keep progressive codec and one monitor; resolution is a workflow input.
+          $parts = $env:RDP_RESOLUTION -split 'x'
+          $rw = [int]$parts[0]
+          $rh = [int]$parts[1]
           @(
             @("fEnableVirtualizedGraphics",0),@("fEnableRemoteFXAdvancedRemoteApp",0),
             @("AVC444ModePreferred",0),@("AVCHardwareEncodePreferred",0),
             @("bEnumerateHWBeforeSW",0),@("SelectTransport",0),
             @("MaxCompressionLevel",1),@("ImageQuality",3),
             @("VGOptimization_CaptureFrameRate",30),
-            @("MaxMonitors",1),@("MaxXResolution",1920),@("MaxYResolution",1080)
+            @("MaxMonitors",1),@("MaxXResolution",$rw),@("MaxYResolution",$rh)
           ) | % {
             New-ItemProperty -Path $ts -Name $_[0] -Value $_[1] -PropertyType DWord -Force -EA SilentlyContinue
           }
@@ -165,7 +194,7 @@ jobs:
 
           $real = Get-CimInstance Win32_VideoController | ? { $_.Name -match "NVIDIA|AMD|Radeon|GeForce|RTX|GTX|Intel.*(Arc|Iris|UHD)" }
           if ($real) { Write-Host "GPU     : $($real.Name)" } else { Write-Host "GPU     : virtual / software rendering" }
-          Write-Host "RDP     : 1920x1080@30fps, progressive codec, TCP+UDP, audio"
+          Write-Host "RDP     : ${rw}x${rh}@30fps, progressive codec, TCP+UDP, audio"
 
       - name: Free disk space
         if: ${{ inputs.skip_disk_cleanup != true }}
@@ -223,6 +252,7 @@ jobs:
           Write-Host "=== DISK RESULT === ${freeAfter} GB free (+$([math]::Round($freeAfter-$freeBefore,1)) GB)"
 
       - name: Install Chrome and remove Edge
+        if: ${{ inputs.install_chrome }}
         continue-on-error: true
         run: |
           $msi = "$env:TEMP\chrome.msi"
@@ -335,8 +365,27 @@ jobs:
           }
           Write-Host "RDP verified: $($env:TAILSCALE_IP):3389"
           $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          $status = (& $ts status 2>&1) | Out-String
           Write-Host "`n--- Tailscale path (want 'direct', not 'relay') ---"
-          & $ts status
+          Write-Host $status
+          $relayed = $status -match 'relay\s+"'
+          if ($relayed) {
+            Write-Output "::warning::Tailscale is relayed via DERP - expect input lag"
+          }
+          $path = if ($relayed) { 'RELAY (slow)' } else { 'DIRECT' }
+          @"
+          ### RDP session
+
+          - Host: gh-rdp-$env:GITHUB_RUN_ID
+          - Address: $env:TAILSCALE_IP
+          - Username: $env:RDP_USER
+          - Password: $env:RDP_PASS
+          - Display: $env:RDP_RESOLUTION @ 30fps, one monitor, TCP+UDP 3389
+          - Session: $env:SESSION_MINUTES minutes
+          - Tailscale path: $path
+
+          > Password is generated per run and is visible to repository collaborators, just like the logs.
+          "@ >> $env:GITHUB_STEP_SUMMARY
 
       - name: Connection Info & Keep Alive
         run: |
@@ -345,10 +394,12 @@ jobs:
           Write-Host "  Address  : $env:TAILSCALE_IP"
           Write-Host "  Username : $env:RDP_USER"
           Write-Host "  Password : $env:RDP_PASS`n$b"
-          Write-Host "  Timeout  : ~5h56m (GitHub-hosted cap: 6h)`n$b`n"
+          $limit = [int]$env:SESSION_MINUTES
+          Write-Host "  Timeout  : ~$([math]::Floor($limit/60))h$($limit%60)m (GitHub-hosted cap: 6h)`n$b`n"
           $start = Get-Date
           while ($true) {
             $m = [math]::Round(((Get-Date)-$start).TotalMinutes,0)
-            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Up: $([math]::Floor($m/60))h$($m%60)m | Left: ~$(356-$m)m"
+            $left = [math]::Max(0, $limit - $m)
+            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Up: $([math]::Floor($m/60))h$($m%60)m | Left: ~${left}m"
             Start-Sleep -Seconds 300
           }
