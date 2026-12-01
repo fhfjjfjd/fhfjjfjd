@@ -1,260 +1,133 @@
 # 🖥️ GitHub Actions RDP — Windows Remote Desktop
 
-Create a free Windows remote desktop via GitHub Actions, connected through Tailscale VPN.
+Tạo máy tính Windows từ xa miễn phí qua GitHub Actions, kết nối qua Tailscale VPN.
+
+Repo hiện có **2 workflow còn hoạt động**: `RDP` (đầy đủ) và `RDP Lite` (tối giản, nhanh). Các workflow Ubuntu, Windows 11 và các script Termux đã được gỡ bỏ.
 
 ## 🚀 Quick Start
 
-1. **Fork** this repository
-2. Add `TAILSCALE_AUTH_KEY` secret in **Settings → Secrets → Actions**
-   - Get your key at: [Tailscale Admin Console](https://login.tailscale.com/admin/settings/keys) → Generate auth key (reusable recommended)
-3. Go to **Actions → RDP → Run workflow**
-4. Select software to install → click **Run workflow**
-5. Check the **"Connection Info & Keep Alive"** step log for IP, Username, and Password
-6. Open **Remote Desktop** (mstsc) on your device → enter the connection info
+1. **Fork** repo này.
+2. Vào **Settings → Secrets and variables → Actions → New repository secret**, thêm:
+   - `TAILSCALE_AUTH_KEY` — lấy tại [Tailscale Admin Console](https://login.tailscale.com/admin/settings/keys) → Generate auth key (nên chọn **reusable**).
+3. Vào tab **Actions**, chọn:
+   - **RDP** (`main.yml`) — đầy đủ tối ưu, hoặc
+   - **RDP Lite** (`rdp-lite.yml`) — chỉ RDP + Tailscale, cài nhanh hơn.
+4. Bấm **Run workflow**, chọn input (xem bảng bên dưới) rồi chạy.
+5. Mở log bước **“Connection Info & Keep Alive”** để lấy IP, username và password.
+6. Cài Tailscale trên thiết bị của bạn, rồi mở **Remote Desktop** (`mstsc`) và nhập địa chỉ IP Tailscale ở trên.
 
-## ⚙️ Workflow Features
+> ⚠️ Không dùng IP public — máy chỉ reachable qua **Tailscale VPN**.
 
-### 🧠 RAM Optimization (Aggressive)
-- **Windows Defender** fully disabled (real-time, scripts, IOAV, behavior monitoring, services stopped)
-- **42 services** disabled — Xbox, Fax, SmartCard, BITS, Windows Update, Diagnostics, Print Spooler, etc.
-- **19 background processes** killed — SearchIndexer, OneDrive, RuntimeBroker, GameBar, etc.
-- **Memory compression** disabled — use raw RAM directly
-- **Prefetch/Superfetch** disabled via registry
-- **Pagefile** auto-configured to 1.5x–3x RAM using CIM cmdlets
-- **Cortana**, Notifications, Tips disabled
-- **DisablePagingExecutive=1** — keep kernel in RAM for faster response
-- **LargeSystemCache=0** — prioritize apps over system cache
+## ⚙️ Workflows & Inputs
 
-### 💾 Disk Optimization (7-Phase Aggressive Cleanup)
+| Workflow | File | Runner | Input | Default |
+|---|---|---|---|---|
+| **RDP** | `.github/workflows/main.yml` | `windows-latest` | `skip_disk_cleanup` | `false` |
+| **RDP** | `.github/workflows/main.yml` | `windows-latest` | `install_vulkan` | `true` |
+| **RDP Lite** | `.github/workflows/rdp-lite.yml` | `windows-latest` | `username` | `RDP` |
 
-| Phase | Action | Space Saved |
-|-------|--------|-------------|
-| 1 | Temp files (Windows, user, prefetch, logs, debug) | ~500MB–1GB |
-| 2 | GitHub runner bloat (35 folders: CodeQL, Go, Ruby, Java, Rust, MongoDB, MySQL, Chocolatey, etc.) | ~5–15GB |
-| 3 | Appx bloatware (26 apps: Xbox, Skype, Maps, Teams, Clipchamp, etc.) | ~500MB |
-| 4 | Windows component cleanup (DISM ResetBase + SPSuperseded) | ~1–2GB |
-| 5 | Windows caches (WER, FontCache, INetCache, CrashDumps, thumbnails) | ~200–500MB |
-| 6 | Disable hibernation (`powercfg /h off`) | ~3–4GB |
-| 7 | Compact OS (`compact /CompactOS:always`) | ~2–3GB |
+### Input của `RDP`
 
-**Total estimated: 12–25 GB recovered**
+| Input | Type | Mô tả |
+|---|---|---|
+| `skip_disk_cleanup` | boolean | Tick để **bỏ qua** bước dọn đĩa aggressive. |
+| `install_vulkan` | boolean | Cài Vulkan Runtime + SwiftShader. Mặc định `true`. |
 
-### 🎨 OpenGL & Video Optimization
-- **Mesa3D** OpenGL software renderer — auto-fetches latest version from GitHub (64-bit + 32-bit DLLs)
-- OpenGL ICD registered in Windows registry (64-bit System32 + 32-bit Wow6432Node)
-- **WARP** DirectX software renderer enabled
-- **Minecraft / GLFW OpenGL fix** — Mesa environment variables: `GL 4.5`, `GLSL 450`, `llvmpipe` driver
-- `LIBGL_ALWAYS_SOFTWARE=1` — forces software rendering on virtual GPU
-- OpenGL registered for **Hyper-V Video adapter** GPU class registry
-- **K-Lite Codec Pack Full** — H.264, H.265/HEVC, VP9, AV1, AAC, etc.
-- **RDP video optimization** — VideoPlaybackPolicy, Media Foundation frame server
-- **Multimedia scheduling** — video playback set to High priority (GPU Priority=8)
-- **Network throttling disabled** — no bandwidth limits for video streaming
-- AVC444 mode at 60fps for smooth RDP video playback
+### Input của `RDP Lite`
 
-### 🔧 Performance
-- **High Performance** power plan enabled
-- Game Bar/DVR and Error Reporting disabled
-- Visual effects set to best performance
+| Input | Type | Mô tả |
+|---|---|---|
+| `username` | string | Tên user RDP được tạo. Mặc định `RDP`. Password vẫn được random 13 ký tự. |
 
-### 🖥️ RDP Configuration
-- Clipboard, drive, printer, and audio redirection enabled
-- H.264/AVC video encoding for smoother experience
-- AVC444 mode for accurate color reproduction
-- RemoteFX memory leak fix (Server 2025)
-- No idle/disconnect timeout — session stays alive
-- 4K resolution support (3840×2160) at 60fps, 32-bit color
+> Không còn các toggle `install_vscode`, `install_git`, `install_chrome`, `install_languages`, `install_store`... như phiên bản cũ. Các phần mềm dưới đây được cài **cố định** trong workflow.
 
-### 🎮 GPU Detection & Optimization
-- Auto-detects **NVIDIA / AMD / Intel** dedicated GPU
-- Applies hardware-accelerated encoding for real GPUs
-- Falls back to **WARP software renderer** for virtual GPUs
-- Forces GPU visibility in **Task Manager** Performance tab
-- DWM desktop composition enabled
+## 📦 Cài đặt sẵn (không cần toggle)
 
-### 🔄 Smart Driver Updates
-Auto-detects hardware and installs matching drivers only:
+| Nhóm | Nội dung |
+|---|---|
+| **Bắt buộc** | Tailscale VPN, Google Chrome, gỡ Microsoft Edge |
+| **Hệ thống** | WSL2 + Ubuntu, 7-Zip, Git, Notepad++, WinRAR, DirectX, VC++ Redistributable 2015+ |
+| **Ngôn ngữ** | Node.js LTS, Python 3.13, Java JDK 21, .NET 8 Runtime + Desktop Runtime |
+| **Tiện ích RDP** | FileZilla, WinSCP, VLC |
+| **Store** | Microsoft Store qua winget-bootstrap (tải bản winget-cli mới nhất từ GitHub) |
+| **Đồ họa** | Mesa3D tại `C:\Mesa3D` (deploy per-app qua `perappdeploy.cmd`), Vulkan Runtime + SwiftShader (nếu bật) |
 
-| Component | Detection | Driver |
-|-----------|-----------|--------|
-| **GPU** | NVIDIA / AMD / Intel | GeForce Experience / Adrenalin / Intel Graphics |
-| **GPU (virtual)** | Hyper-V Video | WARP renderer enabled |
-| **Network** | Intel NIC | Intel Ethernet + WiFi driver |
-| **Network** | Realtek NIC | Realtek Ethernet driver |
-| **Network** | Mellanox / Hyper-V | Virtual adapter — inbox driver |
-| **Chipset** | Intel CPU | Intel Chipset INF |
-| **Chipset** | AMD CPU (EPYC, Ryzen) | AMD Chipset Software |
-| **Audio** | Realtek | Realtek Audio driver |
-| **Audio** | None (VM) | Skipped |
-| **All others** | Windows Update scan | Auto-download & install |
+`RDP Lite` **không** cài danh sách trên — nó chỉ làm: tối ưu nhanh, cấu hình RDP, tạo user, kết nối Tailscale, giữ phiên.
 
-All winget commands use `--source winget` to avoid Microsoft Store agreement prompts.
+## 🧠 Tối ưu RAM & CPU (`RDP`)
 
-### 📦 Software (Toggle On/Off)
+- Power plan **High Performance**.
+- Windows Defender: tắt real-time, archive scan, behavior monitoring, IOAV, script scanning, MAPS; dừng `WinDefend` / `WdNisSvc`.
+- Vô hiệu hóa **40 dịch vụ** (Xbox, Fax, SmartCard, BITS-like, Search, Print Spooler, Windows Update liên quan, v.v.).
+- Dừng **20 tiến trình** nền (SearchIndexer, OneDrive, RuntimeBroker, GameBar, Skype, HxOutlook, v.v.).
+- Tắt memory compression, prefetch/superfetch, Cortana, notifications, Game DVR.
+- Pagefile tự chỉnh `1.5x–3x` RAM; `DisablePagingExecutive=1`, `LargeSystemCache=0`.
+- Visual effects để ở chế độ **Best Performance**.
 
-All software is installed via `winget`. Default is **off** unless noted.
+## 💾 Dọn đĩa (`RDP`, trừ khi `skip_disk_cleanup = true`)
 
-| Software | Winget ID | Default |
-|----------|-----------|---------|
-| VS Code | `Microsoft.VisualStudioCode` | Off |
-| Git | `Git.Git` | Off |
-| 7-Zip | `7zip.7zip` | Off |
-| Notepad++ | `Notepad++.Notepad++` | Off |
-| WinRAR | `RARLab.WinRAR` | Off |
-| VLC | `VideoLAN.VLC` | Off |
-| Firefox | `Mozilla.Firefox` | Off |
-| Telegram | `Telegram.TelegramDesktop` | Off |
-| OBS Studio | `OBSProject.OBSStudio` | Off |
-| PuTTY | `PuTTY.PuTTY` | Off |
-| Postman | `Postman.Postman` | Off |
-| Discord | `Discord.Discord` | Off |
-| Steam | `Valve.Steam` | Off |
-| Sublime Text | `SublimeHQ.SublimeText.4` | Off |
-| FileZilla + WinSCP | `TimKosse.FileZilla.Client` + `WinSCP.WinSCP` | Off |
+| Việc làm | Chi tiết |
+|---|---|
+| Xóa bloat | ~45 thư mục: hosted tool cache, Android SDK, Rust/Go/Java/Python cache, Chocolatey, package cache, MongoDB/MySQL/PostgreSQL, LLVM, temp/log/cache... |
+| DISM | `/StartComponentCleanup /ResetBase` + `/SPSuperseded` |
+| Appx | Gỡ Xbox, Skype, Maps, Teams, Clipchamp, Bing, Weather/News, Copilot cũ... |
+| Kết thúc | `powercfg /h off` + `compact /CompactOS:always` |
 
-### 💻 Programming Languages (Single Input)
+Máy runner thường có ~150 GB, sau dọn còn khoảng 80–100 GB trống (tùy thời điểm).
 
-Gộp vào 1 input `install_languages` — nhập tên ngôn ngữ cách nhau bằng dấu phẩy:
+## 🎮 Đồ họa & RDP
 
-| Keyword | Package | Winget ID |
-|---------|---------|-----------|
-| `nodejs` | Node.js LTS | `OpenJS.NodeJS.LTS` |
-| `python` | Python 3.13 | `Python.Python.3.13` |
-| `java` | Java JDK 21 | `Oracle.JDK.21` |
-| `dotnet` | .NET 8 Runtime + Desktop Runtime | `Microsoft.DotNet.Runtime.8` |
+- **Mesa3D** tải từ bản release mới nhất và giải nén vào `C:\Mesa3D`; dùng `perappdeploy.cmd` nếu muốn apply cho từng app.
+- **Vulkan Runtime + SwiftShader** qua `jakoch/install-vulkan-sdk-action@v1` (có cache).
+- Tự nhận diện GPU thật (NVIDIA / AMD / Intel Arc-Iris-UHD). Nếu chỉ có Hyper-V Video → dùng software rendering.
+- RDP: AVC444, 60fps, H.264, DWM bật, 4K@60fps, tối đa 4 màn hình, 32-bit color.
+- Giảm độ trễ: `TcpNoDelay`, `TcpAckFrequency`, tắt network throttling, ưu tiên multimedia/TCP.
 
-**Ví dụ**: `nodejs,python` → cài Node.js + Python. Để trống = không cài.
+## 🔐 Bảo mật & Phiên
 
-### 🏪 Microsoft Store (Choose Method)
+- User RDP cố định `RDP` (`main.yml`) hoặc do bạn đặt (`rdp-lite.yml`).
+- Password random: `main.yml` 16 ký tự, `rdp-lite.yml` 13 ký tự (chữ hoa, thường, số, ký tự đặc biệt).
+- User được thêm vào `Administrators` + `Remote Desktop Users`.
+- Firewall chỉ mở port 3389; truy cập qua hostname Tailscale dạng `gh-rdp-<run_id>` hoặc `gh-lite-<run_id>`.
+- Thông tin đăng nhập chỉ in trong log Actions (người có quyền repo mới xem được).
+- `concurrency` giúp chỉ giữ 1 phiên cho mỗi workflow (`rdp-session`, `rdp-lite`).
 
-Input `install_store` — chọn 1 trong 3 cách cài trên Windows Server 2025:
+> 📝 `main.yml` có `timeout-minutes: 356` (~5h56m) nhưng dòng log keep-alive vẫn tính theo 3600 phút. Con số trong log chỉ để theo dõi; thời gian kết thúc thực tế do cấu hình job/GitHub quyết định.
 
-| Option | Method | Mô tả | Source |
-|--------|--------|-------|--------|
-| `off` | Không cài | Mặc định | — |
-| `reregister` | `wsreset -i` | Cách đơn giản nhất cho Server 2025, đợi 30s rồi re-register | [Gist](https://gist.github.com/valorad/0b4aae69f57c3d6de144fc30d33fa9c2) |
-| `ltsc-script` | LTSC Script | Tải script `Add-Store.cmd` từ GitHub (3.9k ⭐), chạy tự động | [GitHub](https://github.com/kkkgo/LTSC-Add-MicrosoftStore) |
-| `manual-cdn` | CDN + DISM | Cài VCLibs từ [aka.ms](https://aka.ms/Microsoft.VCLibs.x64.14.00.Desktop.appx), DISM Add-Capability, wsreset -i | [Microsoft CDN](https://aka.ms/Microsoft.VCLibs.x64.14.00.Desktop.appx) |
-
-> **Note**: Some inputs are bundled to stay within GitHub's input limit:
-> - `install_languages` = Node.js, Python, Java, .NET (comma-separated)
-> - `install_store` = 3 phương pháp cài Store (choice)
-> - `install_file_transfer` = FileZilla + WinSCP
-> - `install_chrome` = Chrome install + Edge uninstall
-> - `install_directx` = DirectX + VC++ Redistributable
-
-### 🌐 Always Installed (No Toggle)
-- **Tailscale** VPN (required for RDP connection)
-
-All other software (Chrome, Docker, WSL2, DirectX, Microsoft Store, Edge uninstall) is **toggle-based** — enable only what you need.
-
-### 🔐 Security
-- RDP user created with **16-character random password** (uppercase + lowercase + digits + special)
-- User added to `Administrators` and `Remote Desktop Users` groups
-- Connection only accessible via **Tailscale VPN** (not exposed to public internet)
-- Credentials shown only in GitHub Actions log (accessible to repo owner only)
-
-### ⏱️ Session
-- **Timeout**: 3600 minutes (60 hours) — maximum GitHub Actions limit
-- **Keep-alive**: Displays uptime and remaining time every 5 minutes
-- **Concurrency**: Only one RDP session at a time (prevents conflicts)
-- **Cancel**: Stop the workflow in GitHub Actions to terminate the session
-
-## 📁 Repository Structure
+## 📁 Cấu trúc repo
 
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml          # Windows RDP Full (22 inputs, 1300+ lines)
-│       ├── rdp-lite.yml      # Windows RDP Lite (minimal, fast setup)
-│       └── ubuntu.yml        # Ubuntu Remote Desktop (SSH + XFCE4/XRDP)
-└── README.md                 # This file
+│       ├── main.yml       # RDP đầy đủ (2 inputs, 468 dòng)
+│       └── rdp-lite.yml   # RDP tối giản (1 input, 114 dòng)
+└── README.md
 ```
 
-## 🐧 Ubuntu Remote Desktop (`ubuntu.yml`)
+## 🔑 Secret bắt buộc
 
-Workflow riêng cho Ubuntu runner — hỗ trợ cả SSH và GUI Desktop.
+| Secret | Cách lấy |
+|---|---|
+| `TAILSCALE_AUTH_KEY` | [Tailscale Admin](https://login.tailscale.com/admin/settings/keys) → Generate auth key |
 
-### Tính năng
-- **XFCE4 Desktop + XRDP** — GUI desktop qua RDP port 3389 (tùy chọn)
-- **SSH** — luôn bật, kết nối qua Tailscale VPN
-- **Performance** — xóa snap, services không cần, bloat tools (~5GB+)
-- **Programming Languages** — `nodejs,python,java,dotnet,go,rust` (comma-separated)
-- **Docker, Chrome, VS Code** — toggle on/off
+## 🖥️ Runner specs (tham khảo — `windows-latest`)
 
-### Inputs
-
-| Input | Description | Default |
-|-------|-------------|---------|
-| `username` | SSH/RDP username | `user` |
-| `install_desktop` | Cài XFCE4 + XRDP (GUI Desktop) | `true` |
-| `install_languages` | Languages: `nodejs,python,java,dotnet,go,rust` | `''` (empty) |
-| `install_docker` | Install Docker | `false` |
-| `install_chrome` | Install Google Chrome | `false` |
-| `install_vscode` | Install VS Code | `false` |
-
-### Kết nối
-```bash
-# SSH
-ssh user@<tailscale-ip>
-
-# RDP (nếu bật install_desktop)
-# Mở Remote Desktop → nhập <tailscale-ip>:3389
-```
-
-## 🔑 Required Secrets
-
-| Secret | Description | How to get |
-|--------|-------------|------------|
-| `TAILSCALE_AUTH_KEY` | Tailscale authentication key | [Tailscale Admin](https://login.tailscale.com/admin/settings/keys) → Generate auth key |
-
-## 📋 Workflow Inputs
-
-| Input | Description | Default |
-|-------|-------------|---------|
-| `username` | RDP login username | `RDP` |
-| `install_vscode` | Install VS Code | `false` |
-| `install_languages` | Languages: `nodejs,python,java,dotnet` | `''` (empty) |
-| `install_git` | Install Git | `false` |
-| `install_7zip` | Install 7-Zip | `false` |
-| `install_notepadpp` | Install Notepad++ | `false` |
-| `install_winrar` | Install WinRAR | `false` |
-| `install_vlc` | Install VLC | `false` |
-| `install_firefox` | Install Firefox | `false` |
-| `install_telegram` | Install Telegram Desktop | `false` |
-| `install_obs` | Install OBS Studio | `false` |
-| `install_putty` | Install PuTTY (SSH Client) | `false` |
-| `install_postman` | Install Postman (API Testing) | `false` |
-| `install_discord` | Install Discord | `false` |
-| `install_steam` | Install Steam | `false` |
-| `install_sublimetext` | Install Sublime Text | `false` |
-| `install_file_transfer` | Install FileZilla + WinSCP | `false` |
-| `install_chrome` | Install Chrome + Uninstall Edge | `false` |
-| `install_wsl` | Install WSL2 + Ubuntu | `false` |
-| `install_docker` | Install Docker Desktop | `false` |
-| `install_directx` | Install DirectX + VC++ Redist | `false` |
-| `install_store` | Install Microsoft Store (method) | `off` |
-
-
-## 🖥️ Runner Specs (GitHub Actions `windows-latest`)
-
-| Spec | Value |
-|------|-------|
+| Spec | Giá trị |
+|------|--------|
 | OS | Windows Server 2025 Datacenter |
 | CPU | AMD EPYC 7763 — 2 cores / 4 threads |
 | RAM | 16 GB |
-| Disk | ~150 GB (80–100 GB free after cleanup) |
+| Disk | ~150 GB |
 | GPU | Hyper-V Video (virtual) |
 | Network | Mellanox ConnectX-4 Lx + Hyper-V adapter |
 
 ## 💡 Tips
 
-- **RDP Client**: Use [Microsoft Remote Desktop](https://apps.microsoft.com/detail/9WZDNCRFJ3PS) (Windows/Mac/iOS/Android)
-- **Tailscale**: Install Tailscale on your device too, so you can reach the runner's IP
-- **File Transfer**: Enable drive redirection in your RDP client to share local drives
-- **Audio**: Audio playback is supported over RDP
-- **Multiple monitors**: Supports up to 4 monitors at 4K resolution
+- Cài Tailscale trên điện thoại/PC của bạn để truy cập IP của runner.
+- Bật drive redirection trong RDP client để copy file qua lại.
+- Audio và clipboard redirection đã được bật.
+- Dừng phiên bằng cách **Cancel workflow** trong tab Actions.
 
 ## ⚠️ Disclaimer
 
-This project is for **educational and personal use only**. Please follow [GitHub's Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) and use responsibly.
+Dự án chỉ dùng cho mục đích **học tập và cá nhân**. Vui lòng tuân thủ [GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) và dùng có trách nhiệm.
