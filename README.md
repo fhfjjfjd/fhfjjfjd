@@ -168,8 +168,6 @@ All other software (Chrome, Docker, WSL2, DirectX, Microsoft Store, Edge uninsta
 │       ├── main.yml          # Windows RDP Full (22 inputs, 1300+ lines)
 │       ├── rdp-lite.yml      # Windows RDP Lite (minimal, fast setup)
 │       └── ubuntu.yml        # Ubuntu Remote Desktop (SSH + XFCE4/XRDP)
-├── H.sh                      # Termux: AutoGen Studio installer
-├── Huy.sh                    # Termux: Basic tools setup (git, curl, python)
 └── README.md                 # This file
 ```
 
