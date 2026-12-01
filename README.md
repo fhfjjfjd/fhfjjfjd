@@ -10,15 +10,42 @@ The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, 
 
 ## 🚀 Quick Start
 
-1. **Fork** this repository.
-2. Go to **Settings → Secrets and variables → Actions → New repository secret** and add:
-   - `TAILSCALE_AUTH_KEY` — get it from the [Tailscale Admin Console](https://login.tailscale.com/admin/settings/keys) → Generate auth key (reusable recommended).
-3. Open the **Actions** tab and choose **RDP** (`main.yml`) — full optimization.
-4. Click **Run workflow**, set the input (see the table below), and run it.
-5. Open the **“Connection Info & Keep Alive”** step log to get the IP, username, and password.
-6. Install Tailscale on your device, then open **Remote Desktop** (`mstsc`) and enter the Tailscale IP.
+### 1. Fork and prerequisites
+
+- Fork this repository, or use it directly if you already own it.
+- A Tailscale account (the free tier is enough).
+- Install the [Tailscale client](https://tailscale.com/download) on the device you will connect from, and sign in to the **same tailnet**.
+- An RDP client: `mstsc` on Windows, Microsoft Remote Desktop on macOS, or any RDP app on iOS/Android.
+
+### 2. Add the Tailscale auth key
+
+1. Open [Tailscale Admin → Auth keys](https://login.tailscale.com/admin/settings/keys).
+2. Generate a key with **Reusable** and **Ephemeral** enabled. Add a tag such as `tag:ci` if your tailnet uses tags, and pre-approve it if machine approval is required.
+3. Copy the key — Tailscale shows it only once.
+4. In your fork, go to **Settings → Secrets and variables → Actions → New repository secret**, name it `TAILSCALE_AUTH_KEY`, and paste the value.
+
+> The workflow reads the key from `env: TS_AUTH_KEY`; it is never written directly into the `tailscale up` command line.
+
+### 3. Run the workflow
+
+1. Open the **Actions** tab and select **RDP** (`main.yml`).
+2. Click **Run workflow**.
+3. Leave `skip_disk_cleanup` unchecked for a clean runner, or check it to start faster with less free space.
+4. Wait for the **Connection Info & Keep Alive** step. Its log shows:
+   - `Address` — the runner's Tailscale IP
+   - `Username` — `RDP`
+   - `Password` — the generated password
+
+### 4. Connect
+
+1. Make sure your local device is connected to Tailscale.
+2. Open your RDP client and enter the `Address` from the log.
+3. Sign in with `Username` and `Password`; accept the certificate prompt on first connection.
+4. The runner appears on your tailnet as `gh-rdp-<run_id>`.
 
 > ⚠️ Do not use a public IP — the machine is only reachable over **Tailscale VPN**.
+
+The session lasts up to **~5h56m** (GitHub-hosted runner limit). To end it early, open the run and click **Cancel workflow**.
 
 ## ⚙️ Workflows & Inputs
 
