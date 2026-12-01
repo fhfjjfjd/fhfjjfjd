@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       skip_disk_cleanup:
-        description: 'Skip disk cleanup (faster start, less free space)'
+        description: 'Skip disk cleanup (recommended; enable only if C: < 5 GB)'
         required: false
-        default: false
+        default: true
         type: boolean
       session_minutes:
         description: 'Session length (GitHub-hosted cap: 360)'
@@ -132,6 +132,7 @@ jobs:
 
       - name: Tune RDP, display and network
         run: |
+          powercfg /h off
           $ts = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
           New-Item $ts -Force -EA SilentlyContinue
           # GitHub-hosted runners have no hardware H.264 encoder. Forcing AVC444/hardware
@@ -207,57 +208,31 @@ jobs:
       - name: Free disk space
         if: ${{ inputs.skip_disk_cleanup != true }}
         run: |
-          $freeBefore = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
-          Write-Host "`n=== DISK CLEANUP === ${freeBefore} GB free before"
+          $free = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
+          Write-Host "`n=== DISK CHECK === ${free} GB free"
+          if ($free -ge 5) {
+            Write-Host "Skip cleanup: ${free} GB free is enough for Tailscale + Chrome."
+            return
+          }
+          Write-Host "Low space (${free} GB) - minimal temp/cache cleanup only."
 
           $paths = @(
-            'C:\Program Files\Microsoft Visual Studio','C:\Program Files (x86)\Microsoft Visual Studio',
-            'C:\Android','C:\Users\runneradmin\AppData\Local\Android',
-            'C:\Modules','C:\imagegeneration','C:\hostedtoolcache',
-            'C:\ProgramData\Package Cache','C:\ProgramData\Chocolatey',
-            'C:\Strawberry','C:\SeleniumWebDrivers','C:\ghcup',
-            'C:\mingw64','C:\msys64','C:\tools',
-            'C:\Users\runneradmin\.cargo','C:\Users\runneradmin\.rustup',
-            'C:\Users\runneradmin\.dotnet','C:\Users\runneradmin\.nuget',
-            'C:\Users\runneradmin\.gradle','C:\Users\runneradmin\.m2',
-            'C:\Users\runneradmin\.conda','C:\Users\runneradmin\AppData\Local\pip',
-            'C:\Users\runneradmin\AppData\Local\NuGet',
-            'C:\Program Files\MongoDB','C:\Program Files\MySQL','C:\Program Files\PostgreSQL',
-            'C:\Program Files\LLVM','C:\Program Files\dotnet\sdk',
-            'C:\Program Files (x86)\Microsoft SDKs\Azure',
             "$env:TEMP",'C:\Windows\Temp','C:\Windows\Prefetch',
             'C:\Windows\SoftwareDistribution\Download',
             'C:\Windows\Logs','C:\Windows\Panther','C:\Windows\debug',
             'C:\ProgramData\Microsoft\Windows\WER','C:\ProgramData\USOShared\Logs',
-            'C:\Users\runneradmin\AppData\Local\Temp',
-            'C:\Users\runneradmin\AppData\Local\CrashDumps',
-            'C:\Users\runneradmin\AppData\Local\Microsoft\Windows\INetCache',
-            'C:\Windows\Installer\$PatchCache$',
-            'C:\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache',
-            'C:\Users\runneradmin\AppData\Local\Microsoft\Windows\Explorer'
+            "$env:LOCALAPPDATA\Temp","$env:LOCALAPPDATA\CrashDumps",
+            "$env:LOCALAPPDATA\Microsoft\Windows\INetCache",
+            "$env:LOCALAPPDATA\pip\Cache","$env:USERPROFILE\.cache",
+            "$env:LOCALAPPDATA\NuGet","$env:USERPROFILE\.gradle\caches"
           )
           $del = ($paths | % { "del /f /q /s `"$_\*.*`" >nul 2>&1" }) -join " & "
           $rmdir = ($paths | % { "rmdir /s /q `"$_`" 2>nul" }) -join " & "
           cmd /c $del
           cmd /c $rmdir
 
-          Dism.exe /online /Cleanup-Image /StartComponentCleanup /ResetBase 2>$null
-          Dism.exe /online /Cleanup-Image /SPSuperseded 2>$null
-
-          @("Microsoft.BingWeather","Microsoft.BingNews","Microsoft.GetHelp","Microsoft.Getstarted",
-            "Microsoft.MicrosoftOfficeHub","Microsoft.MicrosoftSolitaireCollection","Microsoft.People",
-            "Microsoft.SkypeApp","Microsoft.Xbox*","Microsoft.YourPhone","Microsoft.ZuneMusic",
-            "Microsoft.ZuneVideo","Microsoft.MixedReality.Portal","Microsoft.Messaging",
-            "Microsoft.OneConnect","Microsoft.Print3D","Microsoft.3DBuilder","Microsoft.WindowsFeedbackHub",
-            "Microsoft.WindowsMaps","Microsoft.WindowsCamera","Microsoft.WindowsAlarms","Microsoft.Todos",
-            "Clipchamp.Clipchamp","Microsoft.PowerAutomateDesktop","MicrosoftTeams",
-            "Microsoft.549981C3F5F10") | % {
-            Get-AppxPackage -AllUsers $_ -EA SilentlyContinue | Remove-AppxPackage -AllUsers -EA SilentlyContinue
-          }
-
-          powercfg /h off
-          $freeAfter = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
-          Write-Host "=== DISK RESULT === ${freeAfter} GB free (+$([math]::Round($freeAfter-$freeBefore,1)) GB)"
+          $after = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
+          Write-Host "=== DISK RESULT === ${after} GB free (+$([math]::Round($after-$free,1)) GB)"
 
       - name: Install Chrome and remove Edge
         if: ${{ inputs.install_chrome }}

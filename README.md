@@ -30,7 +30,7 @@ The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, 
 
 1. Open the **Actions** tab and select **RDP** (`main.yml`).
 2. Click **Run workflow**. Inputs:
-   - `skip_disk_cleanup` (boolean, default `false`) — skip aggressive disk cleanup to start faster.
+   - `skip_disk_cleanup` (boolean, default `true`) — skip cleanup entirely; uncheck only if `C:` has < 5 GB free.
    - `session_minutes` (`60` / `120` / `240` / `356`, default `356`) — job length; hard cap is 360.
    - `resolution` (`1280x720` or `1920x1080`, default `1920x1080`) — host display cap; match this in your client.
    - `install_chrome` (boolean, default `true`) — disable to skip Chrome install and Edge removal.
@@ -68,7 +68,7 @@ GitHub-hosted runners cap a job at **360 minutes (6 hours)**. The default `sessi
 
 | Input | Type | Default | Description |
 |---|---|---|---|
-| `skip_disk_cleanup` | boolean | `false` | Check this to **skip** the aggressive disk cleanup step. |
+| `skip_disk_cleanup` | boolean | `true` | Skip cleanup by default; uncheck to run a minimal temp/cache clean only when `C:` < 5 GB. |
 | `session_minutes` | choice | `356` | `60`, `120`, `240`, or `356`; keep under the 360-minute cap. |
 | `resolution` | choice | `1920x1080` | `1280x720` or `1920x1080`; host cap, one monitor at 30fps. |
 | `install_chrome` | boolean | `true` | Install Chrome and remove Edge; disable to skip both. |
@@ -94,16 +94,18 @@ GitHub-hosted runners cap a job at **360 minutes (6 hours)**. The default `sessi
 - Pagefile set to `1.5x–3x` RAM; `DisablePagingExecutive=1`, `LargeSystemCache=0`.
 - Visual effects set to **Best Performance**.
 
-## 💾 Disk Cleanup (`RDP`, unless `skip_disk_cleanup = true`)
+## 💾 Disk Cleanup (`RDP`, opt-in only)
 
-| Action | Details |
+By default `skip_disk_cleanup = true`: **nothing is deleted**. Public `windows-latest` VMs normally have ~90 GB free at job start — far more than Tailscale + Chrome need — so the slow cleanup is skipped entirely. `powercfg /h off` still runs in the tuning step.
+
+If you uncheck `skip_disk_cleanup`, the step checks free space first:
+
+| Free space | Action |
 |---|---|
-| Bloat removal | ~45 folders: hosted tool cache, Android SDK, Rust/Go/Java/Python caches, Chocolatey, package cache, MongoDB/MySQL/PostgreSQL, LLVM, temp/log/cache folders, etc. |
-| DISM | `/StartComponentCleanup /ResetBase` + `/SPSuperseded` |
-| Appx | Remove Xbox, Skype, Maps, Teams, Clipchamp, Bing, Weather/News, legacy Copilot, etc. |
-| Finish | `powercfg /h off` (CompactOS was dropped to avoid runtime CPU overhead) |
+| ≥ 5 GB | Skip cleanup and log the measured value — no deletion. |
+| < 5 GB | Delete **temp/log/cache folders only** (no DISM `/ResetBase`, no Appx removal). |
 
-GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several GB. Use `skip_disk_cleanup` only when a faster start matters more than free space.
+This removes the ~45-folder recursive delete and the DISM component-store rebuild that used to make this the slowest step in the workflow.
 
 ## 🖥️ RDP Display & Latency
 
@@ -127,7 +129,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml               # Full RDP (4 inputs, 9 steps, 422 lines)
+│       ├── main.yml               # Full RDP (4 inputs, 9 steps, 397 lines)
 │       └── rdp-lite.yml.disabled  # Minimal RDP — temporarily disabled
 └── README.md
 ```
