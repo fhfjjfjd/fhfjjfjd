@@ -6,6 +6,8 @@ This repository currently has two active workflows: `RDP` (full) and `RDP Lite` 
 
 The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, Chrome, RAM/disk optimization, and display tweaks.
 
+`main.yml` was rebuilt into 9 focused steps. The unsupported `parallel:` block was removed, `winget` is no longer used, Chrome is installed from a direct MSI, and the Tailscale auth key is passed through an environment variable instead of being interpolated into the command line.
+
 ## 🚀 Quick Start
 
 1. **Fork** this repository.
@@ -48,13 +50,13 @@ GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so both workflows 
 |---|---|---|
 | `username` | string | RDP username to create. Default is `RDP`. The password is still randomly generated (13 characters). |
 
-> Minimal by design: only Tailscale and Google Chrome are installed. WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
+> Minimal by design: only Tailscale and Google Chrome are installed (Chrome via direct MSI, not winget). WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
 
 ## 📦 Preinstalled (no toggles)
 
 | Group | Contents |
 |---|---|
-| **Required** | Tailscale VPN, Google Chrome, Microsoft Edge removed |
+| **Required** | Tailscale VPN, Google Chrome (direct MSI), Microsoft Edge removed |
 | **Nothing else** | No WSL2, no Store, no graphics runtimes, no language runtimes, no extra apps |
 
 `RDP Lite` does **not** install Chrome either — it only applies quick optimizations, configures RDP, creates a user, connects Tailscale, and keeps the session alive.
@@ -76,9 +78,9 @@ GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so both workflows 
 | Bloat removal | ~45 folders: hosted tool cache, Android SDK, Rust/Go/Java/Python caches, Chocolatey, package cache, MongoDB/MySQL/PostgreSQL, LLVM, temp/log/cache folders, etc. |
 | DISM | `/StartComponentCleanup /ResetBase` + `/SPSuperseded` |
 | Appx | Remove Xbox, Skype, Maps, Teams, Clipchamp, Bing, Weather/News, legacy Copilot, etc. |
-| Finish | `powercfg /h off` + `compact /CompactOS:always` |
+| Finish | `powercfg /h off` (CompactOS was dropped to avoid runtime CPU overhead) |
 
-The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB is free, depending on the moment.
+GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several GB. Use `skip_disk_cleanup` only when a faster start matters more than free space.
 
 ## 🖥️ RDP Display & Latency
 
@@ -100,7 +102,7 @@ The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB i
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml       # Full RDP (1 input, 352 lines)
+│       ├── main.yml       # Full RDP (1 input, 9 steps, 326 lines)
 │       └── rdp-lite.yml   # Minimal RDP (1 input, 114 lines)
 └── README.md
 ```
@@ -109,18 +111,22 @@ The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB i
 
 | Secret | How to get it |
 |---|---|
-| `TAILSCALE_AUTH_KEY` | [Tailscale Admin](https://login.tailscale.com/admin/settings/keys) → Generate auth key |
+| `TAILSCALE_AUTH_KEY` | [Tailscale Admin](https://login.tailscale.com/admin/settings/keys) → Generate auth key. Prefer **ephemeral**, **reusable**, **tagged**, and pre-approved for short-lived runners. |
 
-## 🖥️ Runner Specs (reference — `windows-latest`)
+The key is exposed to the workflow only through `env: TS_AUTH_KEY`; it is not written into the `tailscale up` command line.
 
-| Spec | Value |
-|------|-------|
-| OS | Windows Server 2025 Datacenter |
-| CPU | AMD EPYC 7763 — 2 cores / 4 threads |
-| RAM | 16 GB |
-| Disk | ~150 GB |
-| GPU | Hyper-V Video (virtual) |
-| Network | Mellanox ConnectX-4 Lx + Hyper-V adapter |
+## 🖥️ Runner Specs (`windows-latest`, per GitHub docs 2026)
+
+| Spec | Public repo | Private repo |
+|------|-------------|--------------|
+| OS | Windows Server 2025 | Windows Server 2025 |
+| CPU | 4 vCPU | 2 vCPU |
+| RAM | 16 GB | 8 GB |
+| Storage | 14 GB SSD | 14 GB SSD |
+| GPU | Hyper-V Video (virtual) | Hyper-V Video (virtual) |
+| Network | Mellanox ConnectX-4 Lx + Hyper-V adapter | Mellanox ConnectX-4 Lx + Hyper-V adapter |
+
+Job timeout is capped at **360 minutes** on GitHub-hosted runners; both workflows use `356`.
 
 ## 💡 Tips
 

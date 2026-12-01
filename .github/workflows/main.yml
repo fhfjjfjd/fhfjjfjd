@@ -4,28 +4,35 @@ on:
   workflow_dispatch:
     inputs:
       skip_disk_cleanup:
-        description: 'Skip Free Disk Space (Aggressive)'
+        description: 'Skip disk cleanup (faster start, less free space)'
         required: false
         default: false
         type: boolean
 
+permissions:
+  contents: read
+
 concurrency:
   group: rdp-session
   cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh
 
 jobs:
   secure-rdp:
     runs-on: windows-latest
     timeout-minutes: 356
     steps:
-      - name: System Info
+      - name: Runner info
         run: |
           $b = "=" * 55
-          Write-Host "`n$b`n  SYSTEM INFORMATION`n$b"
           $os = Get-CimInstance Win32_OperatingSystem
           $cpu = Get-CimInstance Win32_Processor
           $cs = Get-CimInstance Win32_ComputerSystem
           $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+          Write-Host "`n$b`n  SYSTEM INFORMATION`n$b"
           Write-Host "  OS     : $($os.Caption) (Build $($os.BuildNumber))"
           Write-Host "  CPU    : $($cpu.Name) ($($cpu.NumberOfCores)c/$($cpu.NumberOfLogicalProcessors)t)"
           Write-Host "  RAM    : $([math]::Round($cs.TotalPhysicalMemory/1GB,1)) GB"
@@ -33,25 +40,32 @@ jobs:
           Get-CimInstance Win32_VideoController | % { Write-Host "  GPU    : $($_.Name)" }
           Write-Host "  Runner : $env:RUNNER_NAME`n$b"
 
-      - name: Boost Performance & Optimize RAM
+      - name: Optimize RAM and background work
         run: |
-          $ramBefore = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,1)
-          Write-Host "`n=== PERFORMANCE OPTIMIZATION ===`n  RAM Before: ${ramBefore} GB"
+          $before = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,1)
+          Write-Host "`n=== PERFORMANCE ===`n  RAM before: ${before} GB"
 
           powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
 
-          @("Set-MpPreference -DisableRealtimeMonitoring $true",
-            "Set-MpPreference -DisableArchiveScanning $true",
-            "Set-MpPreference -DisableBehaviorMonitoring $true",
-            "Set-MpPreference -DisableIOAVProtection $true",
-            "Set-MpPreference -DisableScriptScanning $true",
-            "Set-MpPreference -DisableBlockAtFirstSeen $true",
+          @(
+            "Set-MpPreference -DisableRealtimeMonitoring `$true",
+            "Set-MpPreference -DisableArchiveScanning `$true",
+            "Set-MpPreference -DisableBehaviorMonitoring `$true",
+            "Set-MpPreference -DisableIOAVProtection `$true",
+            "Set-MpPreference -DisableScriptScanning `$true",
+            "Set-MpPreference -DisableBlockAtFirstSeen `$true",
             "Set-MpPreference -MAPSReporting Disabled",
-            "Set-MpPreference -SubmitSamplesConsent 2") | % { try { Invoke-Expression $_ } catch {} }
-          @("WinDefend","WdNisSvc") | % { Set-Service $_ -StartupType Disabled -EA SilentlyContinue; Stop-Service $_ -Force -EA SilentlyContinue }
+            "Set-MpPreference -SubmitSamplesConsent 2"
+          ) | % { try { Invoke-Expression $_ } catch {} }
+
+          @("WinDefend","WdNisSvc") | % {
+            Set-Service $_ -StartupType Disabled -EA SilentlyContinue
+            Stop-Service $_ -Force -EA SilentlyContinue
+          }
 
           "DiagTrack,SysMain,WSearch,TabletInputService,MapsBroker,lfsvc,RetailDemo,WMPNetworkSvc,wisvc,WerSvc,wercplsupport,Fax,XblAuthManager,XblGameSave,XboxGipSvc,XboxNetApiSvc,WbioSrvc,TrkWks,dmwappushservice,PhoneSvc,SEMgrSvc,SCardSvr,ScDeviceEnum,SCPolicySvc,SharedAccess,stisvc,WPDBusEnum,WlanSvc,icssvc,NcbService,Spooler,PrintNotify,TimeBrokerSvc,TokenBroker,CDPSvc,CDPUserSvc,PcaSvc,DPS,WdiServiceHost,WdiSystemHost".Split(',') | % {
-            Set-Service $_ -StartupType Disabled -EA SilentlyContinue; Stop-Service $_ -Force -EA SilentlyContinue
+            Set-Service $_ -StartupType Disabled -EA SilentlyContinue
+            Stop-Service $_ -Force -EA SilentlyContinue
           }
 
           "SearchIndexer,SearchHost,SearchApp,MsMpEng,NisSrv,OneDrive,OneDriveSetup,CompatTelRunner,DeviceCensus,backgroundTaskHost,RuntimeBroker,YourPhone,GameBar,GameBarPresenceWriter,Microsoft.Photos,SkypeApp,SkypeBackgroundHost,HxTsr,HxOutlook,HxCalendarAppImm".Split(',') | % {
@@ -71,282 +85,242 @@ jobs:
             @("HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager","SubscribedContent-338389Enabled",0),
             @("HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications","ToastEnabled",0),
             @("HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search","AllowCortana",0)
-          ) | % { New-ItemProperty -Path $_[0] -Name $_[1] -Value $_[2] -PropertyType DWord -Force -EA SilentlyContinue }
+          ) | % {
+            New-ItemProperty -Path $_[0] -Name $_[1] -Value $_[2] -PropertyType DWord -Force -EA SilentlyContinue
+          }
 
           $ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
-          $init = [math]::Round($ram/1MB*1.5,0); $max = [math]::Round($ram/1MB*3,0)
+          $init = [math]::Round($ram/1MB*1.5,0)
+          $max = [math]::Round($ram/1MB*3,0)
           Get-CimInstance Win32_ComputerSystem | Set-CimInstance -Property @{AutomaticManagedPagefile=$false} -EA SilentlyContinue
           $pf = Get-CimInstance Win32_PageFileSetting -EA SilentlyContinue
           if ($pf) { $pf | Set-CimInstance -Property @{InitialSize=$init;MaximumSize=$max} -EA SilentlyContinue }
           else { New-CimInstance Win32_PageFileSetting -Property @{Name="C:\pagefile.sys";InitialSize=$init;MaximumSize=$max} -EA SilentlyContinue }
 
           Disable-MMAgent -MemoryCompression -EA SilentlyContinue
-          [System.GC]::Collect(); [System.GC]::WaitForPendingFinalizers()
+          [System.GC]::Collect()
+          [System.GC]::WaitForPendingFinalizers()
 
-          $ramAfter = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,1)
-          Write-Host "`n  RAM After: ${ramAfter} GB (+$([math]::Round($ramAfter-$ramBefore,1)) GB freed)"
+          $after = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB,1)
+          Write-Host "  RAM after : ${after} GB (+$([math]::Round($after-$before,1)) GB freed)"
 
-      - name: Free Disk Space (Aggressive)
-        if: ${{ inputs.skip_disk_cleanup != true }}
-        run: |
-          $sw = [diagnostics.stopwatch]::StartNew()
-          $cc = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
-          Write-Host "`n=== DISK CLEANUP === C: ${cc} GB free | Runner: $env:RUNNER_NAME"
-
-      - parallel:
-          - name: Delete bloatware
-            if: ${{ inputs.skip_disk_cleanup != true }}
-            run: |
-              $paths = @(
-                "C:\Program Files\Microsoft Visual Studio","C:\Program Files (x86)\Microsoft Visual Studio",
-                "C:\Android","C:\Users\runneradmin\AppData\Local\Android",
-                "C:\Modules","C:\imagegeneration","C:\hostedtoolcache",
-                "C:\ProgramData\Package Cache","C:\ProgramData\Chocolatey",
-                "C:\Strawberry","C:\SeleniumWebDrivers","C:\ghcup",
-                "C:\mingw64","C:\msys64","C:\tools",
-                "C:\Users\runneradmin\.cargo","C:\Users\runneradmin\.rustup",
-                "C:\Users\runneradmin\.dotnet","C:\Users\runneradmin\.nuget",
-                "C:\Users\runneradmin\.gradle","C:\Users\runneradmin\.m2",
-                "C:\Users\runneradmin\.conda","C:\Users\runneradmin\AppData\Local\pip",
-                "C:\Users\runneradmin\AppData\Local\NuGet",
-                "C:\Program Files\MongoDB","C:\Program Files\MySQL","C:\Program Files\PostgreSQL",
-                "C:\Program Files\LLVM","C:\Program Files\dotnet\sdk",
-                "C:\Program Files (x86)\Microsoft SDKs\Azure",
-                "$env:TEMP","C:\Windows\Temp","C:\Windows\Prefetch",
-                "C:\Windows\SoftwareDistribution\Download",
-                "C:\Windows\Logs","C:\Windows\Panther","C:\Windows\debug",
-                "C:\ProgramData\Microsoft\Windows\WER","C:\ProgramData\USOShared\Logs",
-                "C:\Users\runneradmin\AppData\Local\Temp",
-                "C:\Users\runneradmin\AppData\Local\CrashDumps",
-                "C:\Users\runneradmin\AppData\Local\Microsoft\Windows\INetCache",
-                "C:\Windows\Installer\$PatchCache$",
-                "C:\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache",
-                "C:\Users\runneradmin\AppData\Local\Microsoft\Windows\Explorer"
-              )
-              $del = ($paths | % { "del /f /q /s `"$_\*.*`" >nul 2>&1" }) -join " & "
-              $rmdir = ($paths | % { "rmdir /s /q `"$_`" 2>nul" }) -join " & "
-              cmd /c $del
-              cmd /c $rmdir
-              Write-Host "  Bloatware deleted (del+rmdir method)"
-
-          - name: DISM cleanup
-            if: ${{ inputs.skip_disk_cleanup != true }}
-            run: |
-              Dism.exe /online /Cleanup-Image /StartComponentCleanup /ResetBase 2>$null
-              Dism.exe /online /Cleanup-Image /SPSuperseded 2>$null
-              Write-Host "  DISM done"
-
-          - name: Remove Appx bloatware
-            if: ${{ inputs.skip_disk_cleanup != true }}
-            run: |
-              @("Microsoft.BingWeather","Microsoft.BingNews","Microsoft.GetHelp","Microsoft.Getstarted",
-                "Microsoft.MicrosoftOfficeHub","Microsoft.MicrosoftSolitaireCollection","Microsoft.People",
-                "Microsoft.SkypeApp","Microsoft.Xbox*","Microsoft.YourPhone","Microsoft.ZuneMusic",
-                "Microsoft.ZuneVideo","Microsoft.MixedReality.Portal","Microsoft.Messaging",
-                "Microsoft.OneConnect","Microsoft.Print3D","Microsoft.3DBuilder","Microsoft.WindowsFeedbackHub",
-                "Microsoft.WindowsMaps","Microsoft.WindowsCamera","Microsoft.WindowsAlarms","Microsoft.Todos",
-                "Clipchamp.Clipchamp","Microsoft.PowerAutomateDesktop","MicrosoftTeams",
-                "Microsoft.549981C3F5F10") | % {
-                Get-AppxPackage -AllUsers $_ -EA SilentlyContinue | Remove-AppxPackage -AllUsers -EA SilentlyContinue
-              }
-              Write-Host "  Appx removed"
-
-      - name: Disk result
-        run: |
-          powercfg /h off
-          compact /CompactOS:always 2>$null
-          $da = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
-          Write-Host "`n=== RESULT === Free: ${da} GB"
-
-      - name: RDP Optimization (BetterRDP)
+      - name: Tune RDP, display and network
         run: |
           $ts = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
           New-Item $ts -Force -EA SilentlyContinue
-
           @(
             @("fEnableVirtualizedGraphics",1),@("fEnableRemoteFXAdvancedRemoteApp",1),
             @("AVC444ModePreferred",1),@("AVCHardwareEncodePreferred",1),
             @("MaxCompressionLevel",2),@("VisualExperiencePolicy",1),@("GraphicsProfile",2),
             @("bEnumerateHWBeforeSW",1),@("ImageQuality",3),
-            @("VGOptimization_CaptureFrameRate",60),@("VGOptimization_CompressionRatio",2),
-            @("DWMFRAMEINTERVAL",15),@("SelectTransport",0)
-          ) | % { New-ItemProperty -Path $ts -Name $_[0] -Value $_[1] -PropertyType DWord -Force -EA SilentlyContinue }
+            @("VGOptimization_CaptureFrameRate",60),@("ColorDepth",5),
+            @("MaxMonitors",4),@("MaxXResolution",3840),@("MaxYResolution",2160)
+          ) | % {
+            New-ItemProperty -Path $ts -Name $_[0] -Value $_[1] -PropertyType DWord -Force -EA SilentlyContinue
+          }
+
+          $rdp = "HKLM:\System\CurrentControlSet\Control\Terminal Server"
+          $rdpTcp = "$rdp\WinStations\RDP-Tcp"
+          Set-ItemProperty $rdp -Name "fDenyTSConnections" -Value 0 -Force
+          @(
+            @("UserAuthentication",0),@("SecurityLayer",0),
+            @("fDisableAudioRedirection",0),@("fDisableAudioCapture",0),
+            @("MaxConnectionTime",0),@("MaxDisconnectionTime",0),@("MaxIdleTime",0),
+            @("fDisableClip",0),@("fDisableCdm",0),@("fDisableCpm",0)
+          ) | % { Set-ItemProperty $rdpTcp -Name $_[0] -Value $_[1] -Force }
 
           $mm = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"
           New-ItemProperty -Path $mm -Name "NetworkThrottlingIndex" -Value 0xffffffff -PropertyType DWord -Force -EA SilentlyContinue
           New-ItemProperty -Path $mm -Name "SystemResponsiveness" -Value 0 -PropertyType DWord -Force -EA SilentlyContinue
-          $tp = "$mm\Tasks\Game"
-          New-Item $tp -Force -EA SilentlyContinue
-          New-ItemProperty -Path $tp -Name "SFIO Priority" -Value "High" -PropertyType String -Force -EA SilentlyContinue
-          New-ItemProperty -Path $tp -Name "Priority" -Value 6 -PropertyType DWord -Force -EA SilentlyContinue
-          New-ItemProperty -Path $tp -Name "Scheduling Category" -Value "High" -PropertyType String -Force -EA SilentlyContinue
+          $game = "$mm\Tasks\Game"
+          New-Item $game -Force -EA SilentlyContinue
+          New-ItemProperty -Path $game -Name "SFIO Priority" -Value "High" -PropertyType String -Force -EA SilentlyContinue
+          New-ItemProperty -Path $game -Name "Priority" -Value 6 -PropertyType DWord -Force -EA SilentlyContinue
+          New-ItemProperty -Path $game -Name "Scheduling Category" -Value "High" -PropertyType String -Force -EA SilentlyContinue
 
           $nw = "HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters"
           New-ItemProperty -Path $nw -Name "DisableBandwidthThrottling" -Value 1 -PropertyType DWord -Force -EA SilentlyContinue
-          New-ItemProperty -Path $nw -Name "DisableLargeMtu" -Value 0 -PropertyType DWord -Force -EA SilentlyContinue
 
           $tcp = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters"
-          New-ItemProperty -Path $tcp -Name "TcpNoDelay" -Value 1 -PropertyType DWord -Force -EA SilentlyContinue
-          New-ItemProperty -Path $tcp -Name "TcpAckFrequency" -Value 1 -PropertyType DWord -Force -EA SilentlyContinue
-          New-ItemProperty -Path $tcp -Name "TCPQuickAck" -Value 1 -PropertyType DWord -Force -EA SilentlyContinue
+          @("TcpNoDelay","TcpAckFrequency","TCPQuickAck") | % {
+            New-ItemProperty -Path $tcp -Name $_ -Value 1 -PropertyType DWord -Force -EA SilentlyContinue
+          }
 
-          New-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name "VisualFXSetting" -Value 2 -PropertyType DWord -Force -EA SilentlyContinue
           New-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "UserPreferencesMask" -Value ([byte[]](0x90,0x12,0x03,0x80,0x10,0x00,0x00,0x00)) -PropertyType Binary -Force -EA SilentlyContinue
+          New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name "TdrLevel" -Value 0 -PropertyType DWord -Force -EA SilentlyContinue
 
-          Write-Host "RDP: BetterRDP + 60fps + AVC444 + low latency"
+          @("Audiosrv","AudioEndpointBuilder","UxSms") | % {
+            Set-Service $_ -StartupType Automatic -EA SilentlyContinue
+            Start-Service $_ -EA SilentlyContinue
+          }
 
-      - name: Configure RDP
-        run: |
-          $tsPath = 'HKLM:\System\CurrentControlSet\Control\Terminal Server'
-          $rdp = "$tsPath\WinStations\RDP-Tcp"
-          Set-ItemProperty $tsPath -Name "fDenyTSConnections" -Value 0 -Force
-          @(
-            @("UserAuthentication",0),@("SecurityLayer",0),@("fDisableAudioRedirection",0),@("fDisableAudioCapture",0),
-            @("MaxConnectionTime",0),@("MaxDisconnectionTime",0),@("MaxIdleTime",0),@("fDisableClip",0),@("fDisableCdm",0),@("fDisableCpm",0)
-          ) | % { Set-ItemProperty $rdp -Name $_[0] -Value $_[1] -Force }
-          $tp = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
-          @(
-            @("SelectTransport",1),@("fEnableVirtualizedGraphics",1),@("fEnableRemoteFXAdvancedRemoteApp",0),
-            @("AVC444ModePreferred",1),@("AVCHardwareEncodePreferred",1)
-          ) | % { New-ItemProperty -Path $tp -Name $_[0] -Value $_[1] -PropertyType DWord -Force -EA SilentlyContinue }
           netsh advfirewall firewall delete rule name="RDP-Tailscale" 2>$null
           netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389
           Restart-Service TermService -Force
-          Write-Host "RDP configured"
 
-      - name: Enable Audio
+          $real = Get-CimInstance Win32_VideoController | ? { $_.Name -match "NVIDIA|AMD|Radeon|GeForce|RTX|GTX|Intel.*(Arc|Iris|UHD)" }
+          if ($real) { Write-Host "GPU     : $($real.Name)" } else { Write-Host "GPU     : virtual / software rendering" }
+          Write-Host "RDP     : 4K@60fps, AVC444, audio, low latency"
+
+      - name: Free disk space
+        if: ${{ inputs.skip_disk_cleanup != true }}
         run: |
-          @("Audiosrv","AudioEndpointBuilder") | % { Set-Service $_ -StartupType Automatic -EA SilentlyContinue; Start-Service $_ -EA SilentlyContinue }
-          Write-Host "Audio enabled"
+          $freeBefore = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
+          Write-Host "`n=== DISK CLEANUP === ${freeBefore} GB free before"
 
-      - name: Detect GPU & Display Config
-        run: |
-          $gpus = Get-CimInstance Win32_VideoController
-          $real = $gpus | ? { $_.Name -match "NVIDIA|AMD|Radeon|GeForce|RTX|GTX|Intel.*(Arc|Iris|UHD)" }
-          if ($real) { Write-Host "Real GPU: $($real.Name)" } else { Write-Host "Virtual GPU — software rendering" }
+          $paths = @(
+            'C:\Program Files\Microsoft Visual Studio','C:\Program Files (x86)\Microsoft Visual Studio',
+            'C:\Android','C:\Users\runneradmin\AppData\Local\Android',
+            'C:\Modules','C:\imagegeneration','C:\hostedtoolcache',
+            'C:\ProgramData\Package Cache','C:\ProgramData\Chocolatey',
+            'C:\Strawberry','C:\SeleniumWebDrivers','C:\ghcup',
+            'C:\mingw64','C:\msys64','C:\tools',
+            'C:\Users\runneradmin\.cargo','C:\Users\runneradmin\.rustup',
+            'C:\Users\runneradmin\.dotnet','C:\Users\runneradmin\.nuget',
+            'C:\Users\runneradmin\.gradle','C:\Users\runneradmin\.m2',
+            'C:\Users\runneradmin\.conda','C:\Users\runneradmin\AppData\Local\pip',
+            'C:\Users\runneradmin\AppData\Local\NuGet',
+            'C:\Program Files\MongoDB','C:\Program Files\MySQL','C:\Program Files\PostgreSQL',
+            'C:\Program Files\LLVM','C:\Program Files\dotnet\sdk',
+            'C:\Program Files (x86)\Microsoft SDKs\Azure',
+            "$env:TEMP",'C:\Windows\Temp','C:\Windows\Prefetch',
+            'C:\Windows\SoftwareDistribution\Download',
+            'C:\Windows\Logs','C:\Windows\Panther','C:\Windows\debug',
+            'C:\ProgramData\Microsoft\Windows\WER','C:\ProgramData\USOShared\Logs',
+            'C:\Users\runneradmin\AppData\Local\Temp',
+            'C:\Users\runneradmin\AppData\Local\CrashDumps',
+            'C:\Users\runneradmin\AppData\Local\Microsoft\Windows\INetCache',
+            'C:\Windows\Installer\$PatchCache$',
+            'C:\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache',
+            'C:\Users\runneradmin\AppData\Local\Microsoft\Windows\Explorer'
+          )
+          $del = ($paths | % { "del /f /q /s `"$_\*.*`" >nul 2>&1" }) -join " & "
+          $rmdir = ($paths | % { "rmdir /s /q `"$_`" 2>nul" }) -join " & "
+          cmd /c $del
+          cmd /c $rmdir
 
-          $tp = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
-          @(
-            @("ColorDepth",5),@("MaxMonitors",4),@("MaxXResolution",3840),@("MaxYResolution",2160)
-          ) | % { New-ItemProperty -Path $tp -Name $_[0] -Value $_[1] -PropertyType DWord -Force -EA SilentlyContinue }
+          Dism.exe /online /Cleanup-Image /StartComponentCleanup /ResetBase 2>$null
+          Dism.exe /online /Cleanup-Image /SPSuperseded 2>$null
 
-          Set-Service UxSms -StartupType Automatic -EA SilentlyContinue; Start-Service UxSms -EA SilentlyContinue
-          New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name "TdrLevel" -Value 0 -PropertyType DWord -Force -EA SilentlyContinue
-          Write-Host "Display: 4K@60fps + DWM enabled"
+          @("Microsoft.BingWeather","Microsoft.BingNews","Microsoft.GetHelp","Microsoft.Getstarted",
+            "Microsoft.MicrosoftOfficeHub","Microsoft.MicrosoftSolitaireCollection","Microsoft.People",
+            "Microsoft.SkypeApp","Microsoft.Xbox*","Microsoft.YourPhone","Microsoft.ZuneMusic",
+            "Microsoft.ZuneVideo","Microsoft.MixedReality.Portal","Microsoft.Messaging",
+            "Microsoft.OneConnect","Microsoft.Print3D","Microsoft.3DBuilder","Microsoft.WindowsFeedbackHub",
+            "Microsoft.WindowsMaps","Microsoft.WindowsCamera","Microsoft.WindowsAlarms","Microsoft.Todos",
+            "Clipchamp.Clipchamp","Microsoft.PowerAutomateDesktop","MicrosoftTeams",
+            "Microsoft.549981C3F5F10") | % {
+            Get-AppxPackage -AllUsers $_ -EA SilentlyContinue | Remove-AppxPackage -AllUsers -EA SilentlyContinue
+          }
 
-      - name: Install Google Chrome
+          powercfg /h off
+          $freeAfter = [math]::Round((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'").FreeSpace/1GB,1)
+          Write-Host "=== DISK RESULT === ${freeAfter} GB free (+$([math]::Round($freeAfter-$freeBefore,1)) GB)"
+
+      - name: Install Chrome and remove Edge
         continue-on-error: true
         run: |
-          winget install --id Google.Chrome --silent --accept-package-agreements --accept-source-agreements 2>$null
-          Write-Host "Chrome installed"
-          exit 0
+          $msi = "$env:TEMP\chrome.msi"
+          Invoke-WebRequest 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' -OutFile $msi -UseBasicParsing
+          Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait
+          Remove-Item $msi -Force -EA SilentlyContinue
 
-      - name: Remove Microsoft Edge
-        continue-on-error: true
-        run: |
           Get-Process "msedge*","MicrosoftEdge*" -EA SilentlyContinue | Stop-Process -Force
           @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application","$env:ProgramFiles\Microsoft\Edge\Application") | % {
             if (Test-Path $_) { Get-ChildItem $_ -Directory | ? { $_.Name -match '^\d+' } | % {
-              $s = Join-Path $_.FullName "Installer\setup.exe"
-              if (Test-Path $s) { Start-Process $s "--uninstall --system-level --force-uninstall" -Wait -EA SilentlyContinue }
+              $setup = Join-Path $_.FullName "Installer\setup.exe"
+              if (Test-Path $setup) { Start-Process $setup "--uninstall --system-level --force-uninstall" -Wait -EA SilentlyContinue }
             }}
           }
           @("${env:ProgramFiles(x86)}\Microsoft\Edge","$env:ProgramFiles\Microsoft\Edge","${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate","$env:LOCALAPPDATA\Microsoft\Edge") | % {
             if (Test-Path $_) { Remove-Item $_ -Recurse -Force -EA SilentlyContinue }
           }
-          @("$env:PUBLIC\Desktop\Microsoft Edge.lnk","$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\Microsoft Edge.lnk","C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk") | % {
-            Remove-Item $_ -Force -EA SilentlyContinue
-          }
           New-Item "HKLM:\SOFTWARE\Microsoft\EdgeUpdate" -Force | Out-Null
           Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\EdgeUpdate" -Name "DoNotUpdateToEdgeWithChromium" -Value 1 -Type DWord -Force
-          Write-Host "Edge removed"
+          Write-Host "Chrome installed, Edge removed"
           exit 0
 
-      - name: Create RDP User
+      - name: Create RDP user
         run: |
-          $u = "RDP"
+          $user = "RDP"
           $chars = [char[]](65..90) | Get-Random -Count 5
           $chars += [char[]](97..122) | Get-Random -Count 5
           $chars += [char[]](48..57) | Get-Random -Count 3
           $chars += ([char[]](33..47)+[char[]](58..64)+[char[]](91..96)+[char[]](123..126)) | Get-Random -Count 3
-          $pass = -join ($chars | Sort-Object { Get-Random })
-          $sec = ConvertTo-SecureString $pass -AsPlainText -Force
-          $ex = Get-LocalUser -Name $u -EA SilentlyContinue
-          if ($ex) { Set-LocalUser -Name $u -Password $sec } else { New-LocalUser -Name $u -Password $sec -PasswordNeverExpires -AccountNeverExpires }
-          @("Administrators","Remote Desktop Users") | % {
-            if (-not (Get-LocalGroupMember $_ -EA SilentlyContinue | ? { $_.Name -like "*\$u" })) { Add-LocalGroupMember $_ -Member $u }
-          }
-          echo "RDP_USER=$u" >> $env:GITHUB_ENV
-          echo "RDP_PASS=$pass" >> $env:GITHUB_ENV
-          Write-Host "User '$u' created"
+          $password = -join ($chars | Sort-Object { Get-Random })
+          $secure = ConvertTo-SecureString $password -AsPlainText -Force
 
-      - name: Install & Connect Tailscale
+          if (Get-LocalUser -Name $user -EA SilentlyContinue) {
+            Set-LocalUser -Name $user -Password $secure
+          } else {
+            New-LocalUser -Name $user -Password $secure -PasswordNeverExpires -AccountNeverExpires
+          }
+          @("Administrators","Remote Desktop Users") | % {
+            if (-not (Get-LocalGroupMember $_ -EA SilentlyContinue | ? { $_.Name -like "*\$user" })) {
+              Add-LocalGroupMember $_ -Member $user
+            }
+          }
+          echo "RDP_USER=$user" >> $env:GITHUB_ENV
+          echo "RDP_PASS=$password" >> $env:GITHUB_ENV
+          Write-Host "User '$user' created"
+
+      - name: Connect Tailscale
+        env:
+          TS_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
         run: |
-          # Ensure required services are running (MSI needs them)
           sc.exe config NlaSvc start= demand 2>$null
           sc.exe config netprofm start= demand 2>$null
           Start-Service NlaSvc -EA SilentlyContinue
           Start-Service netprofm -EA SilentlyContinue
           Start-Service plugplay -EA SilentlyContinue
 
-          # Download MSI directly (bypass winget)
-          Write-Host "Downloading Tailscale..."
           $msi = "$env:TEMP\tailscale.msi"
           $log = "$env:TEMP\tailscale-install.log"
-          Invoke-WebRequest "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi" -OutFile $msi -UseBasicParsing
-
-          # Install with verbose logging
-          Write-Host "Installing Tailscale..."
+          Invoke-WebRequest 'https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi' -OutFile $msi -UseBasicParsing
           $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart /L*v `"$log`"" -Wait -PassThru
-          Write-Host "MSI exit code: $($p.ExitCode)"
           Remove-Item $msi -Force -EA SilentlyContinue
-
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
-            Write-Host "MSI install failed, checking log..."
             if (Test-Path $log) { Get-Content $log -Tail 50 }
-            exit 1
+            throw "Tailscale MSI failed with exit code $($p.ExitCode)"
           }
 
-          # Wait for tailscale.exe
           $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
           for ($i = 0; $i -lt 30; $i++) {
-              if (Test-Path $ts) { break }
-              Start-Sleep -Seconds 2
+            if (Test-Path $ts) { break }
+            Start-Sleep -Seconds 2
           }
-          if (-not (Test-Path $ts)) { Write-Error "Tailscale not found"; exit 1 }
+          if (-not (Test-Path $ts)) { throw "tailscale.exe not found" }
 
-          # Connect
-          & $ts up --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} --hostname=gh-rdp-${{ github.run_id }}
+          & $ts up --auth-key=${env:TS_AUTH_KEY} --hostname=gh-rdp-${{ github.run_id }}
 
-          # Get IP
-          $tsIP = $null
+          $ip = $null
           for ($i = 0; $i -lt 20; $i++) {
-              $tsIP = (& $ts ip -4 2>$null) | Select-Object -First 1
-              if ($tsIP) { break }
-              Start-Sleep -Seconds 3
+            $ip = (& $ts ip -4 2>$null) | Select-Object -First 1
+            if ($ip) { break }
+            Start-Sleep -Seconds 3
           }
-          if (-not $tsIP) { Write-Error "No Tailscale IP"; exit 1 }
-          echo "TAILSCALE_IP=$tsIP" >> $env:GITHUB_ENV
-          Write-Host "Connected: $tsIP"
+          if (-not $ip) { throw "No Tailscale IP assigned" }
+          echo "TAILSCALE_IP=$ip" >> $env:GITHUB_ENV
+          Write-Host "Tailscale: $ip"
 
       - name: Verify RDP
         run: |
           if (-not (Test-NetConnection $env:TAILSCALE_IP -Port 3389 -WA SilentlyContinue).TcpTestSucceeded) {
-            Write-Error "RDP port 3389 not reachable"; exit 1
+            throw "RDP port 3389 is not reachable"
           }
           Write-Host "RDP verified: $($env:TAILSCALE_IP):3389"
 
-      - name: Connection Info & Keep Alive
+      - name: Connection info and keep alive
         run: |
           $b = "=" * 55
           Write-Host "`n$b`n  RDP CONNECTION DETAILS`n$b"
           Write-Host "  Address  : $env:TAILSCALE_IP"
           Write-Host "  Username : $env:RDP_USER"
           Write-Host "  Password : $env:RDP_PASS`n$b"
-          Write-Host "  Timeout  : ~5h56m`n$b`n"
+          Write-Host "  Timeout  : ~5h56m (GitHub-hosted cap: 6h)`n$b`n"
           $start = Get-Date
           while ($true) {
-            $e = [math]::Round(((Get-Date)-$start).TotalMinutes,0)
-            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Uptime: $([math]::Floor($e/60))h$($e%60)m | Remaining: ~$(356-$e)m"
-            Start-Sleep 300
+            $m = [math]::Round(((Get-Date)-$start).TotalMinutes,0)
+            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Up: $([math]::Floor($m/60))h$($m%60)m | Left: ~$(356-$m)m"
+            Start-Sleep -Seconds 300
           }
