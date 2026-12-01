@@ -4,6 +4,8 @@ Spin up a free Windows remote desktop via GitHub Actions and connect through Tai
 
 This repository currently has two active workflows: `RDP` (full) and `RDP Lite` (minimal, faster setup). The Ubuntu, Windows 11, and Termux script files have been removed.
 
+The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, Chrome, RAM/disk optimization, and display tweaks.
+
 ## 🚀 Quick Start
 
 1. **Fork** this repository.
@@ -46,18 +48,16 @@ The keep-alive timer printed in the Actions log is informational only. The actua
 |---|---|---|
 | `username` | string | RDP username to create. Default is `RDP`. The password is still randomly generated (13 characters). |
 
-> The old toggles — `install_vscode`, `install_git`, `install_chrome`, `install_languages`, `install_store`, `install_vulkan`, etc. — are gone. The packages listed below are installed unconditionally by the workflow.
+> Minimal by design: only Tailscale and Google Chrome are installed. WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
 
 ## 📦 Preinstalled (no toggles)
 
 | Group | Contents |
 |---|---|
 | **Required** | Tailscale VPN, Google Chrome, Microsoft Edge removed |
-| **System** | WSL2 + Ubuntu, 7-Zip, Git, Notepad++, WinRAR |
-| **Languages** | Node.js LTS, Python 3.13, Java JDK 21, .NET 8 Runtime + Desktop Runtime |
-| **RDP utilities** | FileZilla, WinSCP, VLC |
+| **Nothing else** | No WSL2, no Store, no graphics runtimes, no language runtimes, no extra apps |
 
-`RDP Lite` does **not** install the list above — it only applies quick optimizations, configures RDP, creates a user, connects Tailscale, and keeps the session alive.
+`RDP Lite` does **not** install Chrome either — it only applies quick optimizations, configures RDP, creates a user, connects Tailscale, and keeps the session alive.
 
 ## 🧠 RAM & CPU Optimization (`RDP`)
 
@@ -100,7 +100,7 @@ The runner usually has around 150 GB total; after cleanup, roughly 80–100 GB i
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml       # Full RDP (1 input, 402 lines)
+│       ├── main.yml       # Full RDP (1 input, 352 lines)
 │       └── rdp-lite.yml   # Minimal RDP (1 input, 114 lines)
 └── README.md
 ```

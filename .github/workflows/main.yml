@@ -234,14 +234,6 @@ jobs:
           New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name "TdrLevel" -Value 0 -PropertyType DWord -Force -EA SilentlyContinue
           Write-Host "Display: 4K@60fps + DWM enabled"
 
-      - name: Install WSL2
-        continue-on-error: true
-        run: |
-          try { wsl --status 2>&1 | Out-Null } catch { wsl --install --no-launch }
-          wsl --update; wsl --set-default-version 2
-          if (-not (wsl -l -q 2>$null | Select-String "Ubuntu")) { wsl --install -d Ubuntu --no-launch 2>$null }
-          Write-Host "WSL2 installed"
-
       - name: Install Google Chrome
         continue-on-error: true
         run: |
@@ -269,48 +261,6 @@ jobs:
           Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\EdgeUpdate" -Name "DoNotUpdateToEdgeWithChromium" -Value 1 -Type DWord -Force
           Write-Host "Edge removed"
           exit 0
-
-      - name: Install Programming Languages
-        continue-on-error: true
-        run: |
-          $l = "nodejs,python,java,dotnet".Split(',') | % { $_.Trim() }
-          Write-Host "Installing: $($l -join ', ')"
-          $pkgs = @{
-            "nodejs" = "OpenJS.NodeJS.LTS"
-            "python" = "Python.Python.3.13"
-            "java"   = "Oracle.JDK.21"
-            "dotnet" = @("Microsoft.DotNet.Runtime.8","Microsoft.DotNet.DesktopRuntime.8")
-          }
-          foreach ($k in $l) {
-            if ($pkgs.ContainsKey($k)) {
-              $ids = $pkgs[$k]; if ($ids -isnot [array]) { $ids = @($ids) }
-              $ids | % { winget install --id $_ --silent --accept-package-agreements --accept-source-agreements 2>$null; Write-Host "  $k installed" }
-            }
-          }
-
-      - name: Fix Winget Source
-        run: |
-          Remove-Item -Recurse "${env:localappdata}\Temp\WinGet" -EA SilentlyContinue
-          Add-AppxPackage -Path "https://cdn.winget.microsoft.com/cache/source.msix" -EA SilentlyContinue
-          winget source reset --force 2>$null
-          winget source update 2>$null
-          Write-Host "Winget source fixed: $(winget -v)"
-
-      - name: Install Software
-        run: |
-          $apps = @("Git.Git","7zip.7zip","Notepad++.Notepad++","RARLab.WinRAR",
-            "VideoLAN.VLC","TimKosse.FileZilla.Client","WinSCP.WinSCP")
-          $apps | % {
-            $retry = 0
-            while ($retry -lt 3) {
-              winget install --id $_ --source winget --silent --accept-package-agreements --accept-source-agreements 2>$null
-              if ($LASTEXITCODE -eq 0) { break }
-              $retry++
-              winget source reset --force 2>$null
-              Start-Sleep 5
-            }
-          }
-          Write-Host "Software installed: $($apps.Count) packages"
 
       - name: Create RDP User
         run: |
