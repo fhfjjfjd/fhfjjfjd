@@ -2,21 +2,19 @@
 
 Spin up a free Windows remote desktop via GitHub Actions and connect through Tailscale VPN.
 
-This repository currently has two active workflows: `RDP` (full) and `RDP Lite` (minimal, faster setup). The Ubuntu, Windows 11, and Termux script files have been removed.
+This repository currently has one active workflow: `RDP` (full). `RDP Lite` is temporarily disabled and kept as `.github/workflows/rdp-lite.yml.disabled`. The Ubuntu, Windows 11, and Termux script files have been removed.
 
 The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, Chrome, RAM/disk optimization, and display tweaks.
 
-`main.yml` was rebuilt into 9 focused steps. The unsupported `parallel:` block was removed, `winget` is no longer used on the normal path, Chrome is installed from stable Google MSI URLs (with `winget` only as a last-resort fallback), Tailscale uses its official MSI in both workflows, and the Tailscale auth key is passed through an environment variable instead of being interpolated into the command line.
+`main.yml` was rebuilt into 9 focused steps. The unsupported `parallel:` block was removed, `winget` is no longer used on the normal path, Chrome is installed from stable Google MSI URLs (with `winget` only as a last-resort fallback), Tailscale uses its official MSI, and the Tailscale auth key is passed through an environment variable instead of being interpolated into the command line.
 
 ## 🚀 Quick Start
 
 1. **Fork** this repository.
 2. Go to **Settings → Secrets and variables → Actions → New repository secret** and add:
    - `TAILSCALE_AUTH_KEY` — get it from the [Tailscale Admin Console](https://login.tailscale.com/admin/settings/keys) → Generate auth key (reusable recommended).
-3. Open the **Actions** tab and choose:
-   - **RDP** (`main.yml`) — full optimization, or
-   - **RDP Lite** (`rdp-lite.yml`) — RDP + Tailscale only, faster setup.
-4. Click **Run workflow**, set the inputs (see the table below), and run it.
+3. Open the **Actions** tab and choose **RDP** (`main.yml`) — full optimization.
+4. Click **Run workflow**, set the input (see the table below), and run it.
 5. Open the **“Connection Info & Keep Alive”** step log to get the IP, username, and password.
 6. Install Tailscale on your device, then open **Remote Desktop** (`mstsc`) and enter the Tailscale IP.
 
@@ -27,16 +25,16 @@ The full workflow is tuned for speed and low lag: it keeps only RDP, Tailscale, 
 | Workflow | File | Runner | Input | Default |
 |---|---|---|---|---|
 | **RDP** | `.github/workflows/main.yml` | `windows-latest` | `skip_disk_cleanup` | `false` |
-| **RDP Lite** | `.github/workflows/rdp-lite.yml` | `windows-latest` | `username` | `RDP` |
+
+`RDP Lite` is not listed in Actions because its file extension was changed to `.disabled`; rename it back to `.yml` to re-enable it.
 
 ### Timeout
 
 | Workflow | `timeout-minutes` | Approx. |
 |---|---|---|
 | **RDP** (`main.yml`) | `356` | ~5h56m |
-| **RDP Lite** (`rdp-lite.yml`) | `356` | ~5h56m |
 
-GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so both workflows use `356` to stay under the limit. The keep-alive logs count down from the same value.
+GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so the workflow uses `356` to stay under the limit. The keep-alive log counts down from the same value.
 
 ### Inputs for `RDP`
 
@@ -44,13 +42,7 @@ GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so both workflows 
 |---|---|---|
 | `skip_disk_cleanup` | boolean | Check this to **skip** the aggressive disk cleanup step. |
 
-### Inputs for `RDP Lite`
-
-| Input | Type | Description |
-|---|---|---|
-| `username` | string | RDP username to create. Default is `RDP`. The password is still randomly generated (13 characters). |
-
-> Minimal by design: only Tailscale and Google Chrome are installed. Tailscale uses its official MSI in both workflows; Chrome uses two Google-maintained "vanity" URLs that always serve the latest stable MSI. If both Chrome URLs fail, `winget` is tried once, and a failed Chrome install never breaks the RDP session. WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
+> Minimal by design: only Tailscale and Google Chrome are installed. Tailscale uses its official MSI; Chrome uses two Google-maintained "vanity" URLs that always serve the latest stable MSI. If both Chrome URLs fail, `winget` is tried once, and a failed Chrome install never breaks the RDP session. WSL2, Microsoft Store, Mesa/Vulkan, DirectX/VC++, language runtimes, and extra utilities were removed to cut setup time and background load.
 
 ## 📦 Preinstalled (no toggles)
 
@@ -59,7 +51,7 @@ GitHub-hosted runners cap a job at **360 minutes (6 hours)**, so both workflows 
 | **Required** | Tailscale VPN (official MSI), Google Chrome (stable MSI URLs, winget fallback), Microsoft Edge removed |
 | **Nothing else** | No WSL2, no Store, no graphics runtimes, no language runtimes, no extra apps |
 
-`RDP Lite` does **not** install Chrome either — it only applies quick optimizations, configures RDP (audio and clipboard redirection included), creates a user, connects Tailscale via its official MSI, and keeps the session alive.
+`RDP Lite` is temporarily disabled to focus development on the full workflow. Its file is preserved as `.github/workflows/rdp-lite.yml.disabled` and can be re-enabled by renaming it back to `.yml`.
 
 ## 🧠 RAM & CPU Optimization (`RDP`)
 
@@ -90,20 +82,20 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 
 ## 🔐 Security & Session
 
-- Fixed RDP user `RDP` in `main.yml`, or a custom username in `rdp-lite.yml`.
-- Random password: 16 characters in `main.yml`, 13 in `rdp-lite.yml` (uppercase, lowercase, digits, special characters).
+- Fixed RDP user `RDP` in `main.yml`.
+- Random password: 16 characters (uppercase, lowercase, digits, special characters).
 - User added to `Administrators` + `Remote Desktop Users`.
-- Firewall opens port 3389; access is via the Tailscale hostname `gh-rdp-<run_id>` or `gh-lite-<run_id>`.
+- Firewall opens port 3389; access is via the Tailscale hostname `gh-rdp-<run_id>`.
 - Credentials are printed only in the Actions log (visible only to people with repository access).
-- `concurrency` keeps one session per workflow (`rdp-session`, `rdp-lite`).
+- `concurrency` keeps one session (`rdp-session`).
 
 ## 📁 Repository Structure
 
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml       # Full RDP (1 input, 9 steps, 346 lines)
-│       └── rdp-lite.yml   # Minimal RDP (1 input, 125 lines)
+│       ├── main.yml               # Full RDP (1 input, 9 steps, 346 lines)
+│       └── rdp-lite.yml.disabled  # Minimal RDP — temporarily disabled
 └── README.md
 ```
 
@@ -113,7 +105,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 |---|---|
 | `TAILSCALE_AUTH_KEY` | [Tailscale Admin](https://login.tailscale.com/admin/settings/keys) → Generate auth key. Prefer **ephemeral**, **reusable**, **tagged**, and pre-approved for short-lived runners. |
 
-In both workflows, the key is exposed only through `env: TS_AUTH_KEY`; it is not written into the `tailscale up` command line.
+The key is exposed only through `env: TS_AUTH_KEY`; it is not written into the `tailscale up` command line.
 
 ## 🖥️ Runner Specs (`windows-latest`, per GitHub docs 2026)
 
@@ -126,7 +118,7 @@ In both workflows, the key is exposed only through `env: TS_AUTH_KEY`; it is not
 | GPU | Hyper-V Video (virtual) | Hyper-V Video (virtual) |
 | Network | Mellanox ConnectX-4 Lx + Hyper-V adapter | Mellanox ConnectX-4 Lx + Hyper-V adapter |
 
-Job timeout is capped at **360 minutes** on GitHub-hosted runners; both workflows use `356`.
+Job timeout is capped at **360 minutes** on GitHub-hosted runners; the workflow uses `356`.
 
 ## 💡 Tips
 
