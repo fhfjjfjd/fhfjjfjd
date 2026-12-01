@@ -111,6 +111,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 - By default the host is capped at **1920x1080@30fps, one monitor**, using the progressive codec. Choose `1280x720` via the `resolution` input if input still feels laggy; set the same resolution in your client.
 - Both **TCP and UDP 3389** are allowed; RDP prefers UDP for lower, more consistent latency.
 - Lower latency: `TcpNoDelay`, `TcpAckFrequency`, network throttling disabled, multimedia/TCP priority.
+- Audio redirection is enabled **host-side for every RDP client**: policy overrides are cleared, `UMRDPService` is started, and `AudioEndpointBuilder` / `Audiosrv` are restarted after PlugPlay. Your client still needs playback enabled ("Play on this device/computer") and a reconnect.
 
 ## 🔐 Security & Session
 
@@ -126,7 +127,7 @@ GitHub-hosted Windows runners provide a **14 GB SSD**; cleanup reclaims several 
 ```
 ├── .github/
 │   └── workflows/
-│       ├── main.yml               # Full RDP (4 inputs, 9 steps, 405 lines)
+│       ├── main.yml               # Full RDP (4 inputs, 9 steps, 422 lines)
 │       └── rdp-lite.yml.disabled  # Minimal RDP — temporarily disabled
 └── README.md
 ```
@@ -163,12 +164,13 @@ If Task Manager **inside the session shows low CPU and RAM**, the host is not th
 5. **Check the client, not just the host.** Open Task Manager on your **local** machine during the lag. High local CPU/GPU means client-side decoding is the limit. Test once with classic `mstsc` instead of Windows App to isolate the client. Use one monitor at 1920x1080 and disable "Optimal video quality"/animations.
 6. **Confirm UDP is used.** TCP+UDP 3389 are enabled on the host. If your network blocks UDP, RDP falls back to TCP, which is less tolerant of packet loss. If host CPU ever climbs near 100%, drop the client resolution to 1280x720.
 7. **Enable free debug logging if needed.** Temporarily set repository variable `ACTIONS_STEP_DEBUG=true` (or `ACTIONS_RUNNER_DEBUG=true` for runner logs), or use **Re-run with debug logging** on an existing run. No secret or paid plan is required; remove the variable afterwards.
+8. **No sound?** The host enables redirection and restarts the audio services after PlugPlay; the **Verify RDP** log prints their status. In any RDP client, enable playback on **this device/computer** and reconnect — the setting is negotiated at connect time. Inside the session, `mmsys.cpl` → **Playback** must show **Remote Audio**.
 
 ## 💡 Tips
 
 - Install Tailscale on your phone/PC to reach the runner IP.
 - Enable drive redirection in your RDP client to copy files back and forth.
-- Audio and clipboard redirection are already enabled.
+- Audio and clipboard redirection are enabled on the host; enable audio playback in your own RDP client and reconnect if you hear nothing.
 - Stop the session by clicking **Cancel workflow** in the Actions tab.
 
 ## ⚠️ Disclaimer

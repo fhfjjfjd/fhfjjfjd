@@ -161,6 +161,13 @@ jobs:
             @("fDisableClip",0),@("fDisableCdm",0),@("fDisableCpm",0)
           ) | % { Set-ItemProperty $rdpTcp -Name $_[0] -Value $_[1] -Force }
 
+          $tsPolicy = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services"
+          if (Test-Path $tsPolicy) {
+            @("fDisableAudioRedirection","fDisableAudioCapture") | % {
+              Set-ItemProperty $tsPolicy -Name $_ -Value 0 -Force -EA SilentlyContinue
+            }
+          }
+
           $mm = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"
           New-ItemProperty -Path $mm -Name "NetworkThrottlingIndex" -Value 0xffffffff -PropertyType DWord -Force -EA SilentlyContinue
           New-ItemProperty -Path $mm -Name "SystemResponsiveness" -Value 0 -PropertyType DWord -Force -EA SilentlyContinue
@@ -181,6 +188,7 @@ jobs:
           New-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "UserPreferencesMask" -Value ([byte[]](0x90,0x12,0x03,0x80,0x10,0x00,0x00,0x00)) -PropertyType Binary -Force -EA SilentlyContinue
           New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name "TdrLevel" -Value 0 -PropertyType DWord -Force -EA SilentlyContinue
 
+          # Early pass; the final restart runs after plugplay in Connect Tailscale.
           @("Audiosrv","AudioEndpointBuilder","UxSms") | % {
             Set-Service $_ -StartupType Automatic -EA SilentlyContinue
             Start-Service $_ -EA SilentlyContinue
@@ -329,6 +337,14 @@ jobs:
           Start-Service netprofm -EA SilentlyContinue
           Start-Service plugplay -EA SilentlyContinue
 
+          # PlugPlay is up now, so EndpointBuilder can create the RDP "Remote Audio" endpoint.
+          @("UMRDPService","AudioEndpointBuilder","Audiosrv") | % {
+            Set-Service $_ -StartupType Automatic -EA SilentlyContinue
+          }
+          Start-Service UMRDPService -EA SilentlyContinue
+          Restart-Service AudioEndpointBuilder -Force -EA SilentlyContinue
+          Start-Service Audiosrv -EA SilentlyContinue
+
           $msi = "$env:TEMP\tailscale.msi"
           $log = "$env:TEMP\tailscale-install.log"
           Invoke-WebRequest 'https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi' -OutFile $msi -UseBasicParsing
@@ -383,6 +399,7 @@ jobs:
           - Display: $env:RDP_RESOLUTION @ 30fps, one monitor, TCP+UDP 3389
           - Session: $env:SESSION_MINUTES minutes
           - Tailscale path: $path
+          - Audio: $audioState (enable playback in your RDP client, then reconnect)
 
           > Password is generated per run and is visible to repository collaborators, just like the logs.
           "@ >> $env:GITHUB_STEP_SUMMARY
