@@ -167,6 +167,7 @@ If Task Manager **inside the session shows low CPU and RAM**, the host is not th
 6. **Confirm UDP is used.** TCP+UDP 3389 are enabled on the host. If your network blocks UDP, RDP falls back to TCP, which is less tolerant of packet loss. If host CPU ever climbs near 100%, drop the client resolution to 1280x720.
 7. **Enable free debug logging if needed.** Temporarily set repository variable `ACTIONS_STEP_DEBUG=true` (or `ACTIONS_RUNNER_DEBUG=true` for runner logs), or use **Re-run with debug logging** on an existing run. No secret or paid plan is required; remove the variable afterwards.
 8. **No sound?** The host enables redirection and restarts the audio services after PlugPlay; the **Verify RDP** log prints their status. In any RDP client, enable playback on **this device/computer** and reconnect — the setting is negotiated at connect time. Inside the session, `mmsys.cpl` → **Playback** must show **Remote Audio**.
+9. **Confirm direct vs relay.** From inside the session run `& "$env:ProgramFiles\Tailscale\tailscale.exe" ping --c 5 <your-phone-tailscale-ip>` (get your phone IP from the Tailscale app). `via DERP (...)` means relayed — switch Wi-Fi/4G or allow outbound UDP 41641. `direct <ip:port>` means the path is fine and the remaining latency is distance/carrier.
 
 ## 💡 Tips
 
